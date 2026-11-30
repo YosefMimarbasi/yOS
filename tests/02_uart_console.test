@@ -1,0 +1,8 @@
+# Session 2: clocks + UART. The banner proves clocks_init() finished (it
+# waits on the XOSC, PLL lock and clock-select registers) and that the
+# UART transmits; the echo proves receive works too.
+? yOS booting
+? clk_sys: 125000000 Hz
+wait 50
+> hi there
+? hi there

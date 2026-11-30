@@ -29,6 +29,12 @@ static inline void reg_clear_bits(uint32_t addr, uint32_t mask) {
     MMIO32(addr + REG_ALIAS_CLR) = mask;
 }
 
+// Spin until (register & mask) == value.
+static inline void reg_wait(uint32_t addr, uint32_t mask, uint32_t value) {
+    while ((MMIO32(addr) & mask) != value) {
+    }
+}
+
 // ---------------------------------------------------------------------------
 // RESETS (2.14): every peripheral starts held in reset; we release the ones
 // we need. Writing 1 to a bit holds that block in reset, 0 releases it.
@@ -42,6 +48,106 @@ static inline void reg_clear_bits(uint32_t addr, uint32_t mask) {
 #define RESET_PLL_SYS      (1u << 12)
 #define RESET_TIMER        (1u << 21)
 #define RESET_UART0        (1u << 22)
+
+// Release the given blocks from reset and wait until they are ready.
+static inline void unreset_blocks(uint32_t mask) {
+    reg_clear_bits(RESETS_RESET, mask);
+    reg_wait(RESETS_RESET_DONE, mask, mask);
+}
+
+// Put blocks into reset and take them out again (a clean restart).
+static inline void reset_blocks(uint32_t mask) {
+    reg_set_bits(RESETS_RESET, mask);
+    unreset_blocks(mask);
+}
+
+// ---------------------------------------------------------------------------
+// SYSINFO (2.20): read-only chip identification.
+// ---------------------------------------------------------------------------
+#define SYSINFO_CHIP_ID    0x40000000u
+
+// ---------------------------------------------------------------------------
+// XOSC (2.16): the 12 MHz crystal oscillator. Accurate, unlike the ring
+// oscillator (ROSC) the chip boots from, whose frequency drifts with
+// temperature and voltage.
+// ---------------------------------------------------------------------------
+#define XOSC_BASE          0x40024000u
+#define XOSC_CTRL          (XOSC_BASE + 0x00)
+#define XOSC_STATUS        (XOSC_BASE + 0x04)
+#define XOSC_STARTUP       (XOSC_BASE + 0x0c)
+#define XOSC_CTRL_FREQ_1_15MHZ   0xaa0u
+#define XOSC_CTRL_ENABLE         (0xfabu << 12)
+#define XOSC_STATUS_STABLE       (1u << 31)
+
+// ---------------------------------------------------------------------------
+// PLL_SYS (2.18): multiplies 12 MHz up to a fast system clock.
+//   output = (12 MHz / REFDIV) * FBDIV / (POSTDIV1 * POSTDIV2)
+// ---------------------------------------------------------------------------
+#define PLL_SYS_BASE       0x40028000u
+#define PLL_CS             (PLL_SYS_BASE + 0x0)
+#define PLL_PWR            (PLL_SYS_BASE + 0x4)
+#define PLL_FBDIV_INT      (PLL_SYS_BASE + 0x8)
+#define PLL_PRIM           (PLL_SYS_BASE + 0xc)
+#define PLL_CS_LOCK        (1u << 31)
+#define PLL_PWR_PD         (1u << 0)   // main power-down
+#define PLL_PWR_POSTDIVPD  (1u << 3)   // post-divider power-down
+#define PLL_PWR_VCOPD      (1u << 5)   // VCO power-down
+
+// ---------------------------------------------------------------------------
+// CLOCKS (2.15): routes oscillators/PLLs to each clock domain. Each clock
+// has CTRL (source select), DIV (divider) and SELECTED (one-hot: which
+// source is actually in use right now) registers.
+// ---------------------------------------------------------------------------
+#define CLOCKS_BASE        0x40008000u
+#define CLK_REF_CTRL       (CLOCKS_BASE + 0x30)
+#define CLK_REF_DIV        (CLOCKS_BASE + 0x34)
+#define CLK_REF_SELECTED   (CLOCKS_BASE + 0x38)
+#define CLK_SYS_CTRL       (CLOCKS_BASE + 0x3c)
+#define CLK_SYS_DIV        (CLOCKS_BASE + 0x40)
+#define CLK_SYS_SELECTED   (CLOCKS_BASE + 0x44)
+#define CLK_PERI_CTRL      (CLOCKS_BASE + 0x48)
+#define CLK_SYS_RESUS_CTRL (CLOCKS_BASE + 0x78)
+
+#define CLK_REF_SRC_ROSC   0u
+#define CLK_REF_SRC_XOSC   2u
+#define CLK_SYS_SRC_REF    0u          // glitch-free mux: clk_ref
+#define CLK_SYS_SRC_AUX    1u          // glitch-free mux: auxiliary source
+#define CLK_SYS_AUX_PLL_SYS (0u << 5)
+#define CLK_PERI_ENABLE    (1u << 11)
+#define CLK_PERI_AUX_SYS   (0u << 5)
+
+// ---------------------------------------------------------------------------
+// WATCHDOG (4.7): we only use its tick generator, which divides clk_ref down
+// to 1 MHz to drive the microsecond TIMER.
+// ---------------------------------------------------------------------------
+#define WATCHDOG_BASE      0x40058000u
+#define WATCHDOG_TICK      (WATCHDOG_BASE + 0x2c)
+#define WATCHDOG_TICK_ENABLE (1u << 9)
+
+// ---------------------------------------------------------------------------
+// TIMER (4.6): a 64-bit counter that increments once per microsecond.
+// ---------------------------------------------------------------------------
+#define TIMER_BASE         0x40054000u
+#define TIMER_TIMERAWH     (TIMER_BASE + 0x24)
+#define TIMER_TIMERAWL     (TIMER_BASE + 0x28)
+
+// ---------------------------------------------------------------------------
+// UART0 (4.2): an ARM PrimeCell PL011 UART.
+// ---------------------------------------------------------------------------
+#define UART0_BASE         0x40034000u
+#define UART_DR            (UART0_BASE + 0x00)  // data: write = send, read = receive
+#define UART_FR            (UART0_BASE + 0x18)  // flags
+#define UART_IBRD          (UART0_BASE + 0x24)  // integer baud divisor
+#define UART_FBRD          (UART0_BASE + 0x28)  // fractional baud divisor (/64)
+#define UART_LCR_H         (UART0_BASE + 0x2c)  // line control
+#define UART_CR            (UART0_BASE + 0x30)  // control
+#define UART_FR_RXFE       (1u << 4)   // receive FIFO empty
+#define UART_FR_TXFF       (1u << 5)   // transmit FIFO full
+#define UART_LCR_H_FEN     (1u << 4)   // enable the 32-byte FIFOs
+#define UART_LCR_H_WLEN8   (3u << 5)   // 8 data bits
+#define UART_CR_UARTEN     (1u << 0)
+#define UART_CR_TXE        (1u << 8)
+#define UART_CR_RXE        (1u << 9)
 
 // ---------------------------------------------------------------------------
 // IO_BANK0 (2.19.6): picks which peripheral drives each GPIO pin.
