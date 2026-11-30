@@ -29,7 +29,7 @@ static uint32_t task_stacks[MAX_TASKS][STACK_SIZE / 4] __attribute__((aligned(8)
 
 #define XPSR_THUMB (1u << 24)
 
-struct task *task_create(const char *name, task_entry_t entry, void *arg) {
+struct task *task_create(const char *name, task_entry_t entry, void *arg, uint8_t priority) {
     uint32_t saved = irq_save();   // the task table is shared with the scheduler
 
     struct task *t = NULL;
@@ -47,6 +47,9 @@ struct task *task_create(const char *name, task_entry_t entry, void *arg) {
     }
 
     strncpy_safe(t->name, name, sizeof t->name);
+    t->priority = priority < NUM_PRIORITIES ? priority : PRIO_IDLE;
+    t->run_ticks = 0;
+    list_init(&t->node);
 
     uint32_t *sp = t->stack_base + STACK_SIZE / 4;   // one past the top
     *--sp = XPSR_THUMB;                // xpsr

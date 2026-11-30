@@ -2,16 +2,27 @@
 #ifndef KERNEL_SCHED_H
 #define KERNEL_SCHED_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "kernel/task.h"
 
 extern struct task *current_task;   // the task on the CPU (used by switch.S)
 
+void sched_init(void);               // call once, before creating tasks
 void sched_add(struct task *t);      // make a new task runnable
 __attribute__((noreturn)) void sched_start(void);   // start multitasking
 void sched_yield(void);              // give up the CPU voluntarily
+void sched_sleep(uint32_t ms);       // block for (at least) ms milliseconds
+
+// Periodic tasks: sleep until *last_wake + period, then advance *last_wake.
+// Using an absolute deadline (instead of sleep(period)) means time spent
+// working doesn't accumulate as drift. Returns false if the deadline had
+// already passed (an "overrun").
+bool sched_sleep_until(uint32_t *last_wake, uint32_t period);
+
 __attribute__((noreturn)) void sched_exit_current(void);   // end the calling task
 uint32_t sched_ticks(void);          // milliseconds since sched_start()
+uint32_t sched_idle_ticks(void);     // how many of those the idle task ran
 
 #endif
