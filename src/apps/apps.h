@@ -24,6 +24,8 @@ void inversion_demo(void);
 void app_vmdemo(void *arg);
 void app_vmsegv(void *arg);
 void app_vmro(void *arg);
+void app_thrash(void *arg);
+void app_hotcold(void *arg);
 void vm_print_page_table(uint32_t task_id);
 void vm_print_stats(void);
 void vm_print_frames(void);

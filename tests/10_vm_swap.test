@@ -1,0 +1,32 @@
+# Session 10: swapping and page replacement.
+? yOS>
+# 30 pages of data through only 16 frames: the rest live in swap, and
+# every page still reads back correctly.
+> run vmdemo 30
+? wrote one word per page: 30 page faults
+? read them back: 30/30 correct
+? swap slot
+wait 100
+# A working set that fits: only the first sweep faults.
+> run thrash 12
+? working set 12 pages, 16 frames: 12 faults in 60 accesses (20%)
+wait 100
+# One that doesn't: every access faults (thrashing).
+> run thrash 24
+? working set 24 pages, 16 frames: 120 faults in 120 accesses (100%)
+wait 100
+# FIFO keeps throwing out the hot pages; clock spares them.
+> vm policy fifo
+? policy: fifo
+> run hotcold
+? policy fifo: 140 faults on hot pages
+wait 100
+> vm policy clock
+? policy: clock
+> run hotcold
+? policy clock: 16 faults on hot pages
+wait 100
+# Everything is returned when the tasks exit.
+> vm
+? frames: 0 of 16 in use
+? swap: 0 of 64 slots in use

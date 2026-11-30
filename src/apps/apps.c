@@ -98,6 +98,8 @@ const struct app app_table[] = {
     {"vmdemo",  app_vmdemo,  5, "touch [arg] virtual pages (default 8)"},
     {"vmsegv",  app_vmsegv,  5, "read an unmapped virtual address"},
     {"vmro",    app_vmro,    5, "write to a read-only page"},
+    {"thrash",  app_thrash,  5, "sweep a working set of [arg] pages"},
+    {"hotcold", app_hotcold, 5, "hot/cold access pattern: fifo vs clock"},
 };
 const uint32_t app_count = sizeof app_table / sizeof app_table[0];
 

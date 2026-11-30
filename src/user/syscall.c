@@ -46,3 +46,4 @@ __attribute__((naked)) int      sys_vm_write(uint32_t v, const void *b, uint32_t
 __attribute__((naked)) int      sys_vm_protect(uint32_t v, uint32_t n, uint32_t f) { (void)v; (void)n; (void)f; SYSCALL_STUB(SYS_VM_PROTECT); }
 __attribute__((naked)) int      sys_vm_stat(struct vm_stats *o)         { (void)o; SYSCALL_STUB(SYS_VM_STAT); }
 __attribute__((naked)) uint32_t sys_vm_pte(uint32_t t, uint32_t v)      { (void)t; (void)v; SYSCALL_STUB(SYS_VM_PTE); }
+__attribute__((naked)) int      sys_vm_ctl(uint32_t op, uint32_t a)     { (void)op; (void)a; SYSCALL_STUB(SYS_VM_CTL); }

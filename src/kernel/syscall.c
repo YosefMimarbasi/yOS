@@ -284,6 +284,11 @@ static uint32_t do_vm_pte(uint32_t task_id, uint32_t vpn, uint32_t c, uint32_t d
     return vm_pte(task_id, vpn);
 }
 
+static uint32_t do_vm_ctl(uint32_t op, uint32_t arg, uint32_t c, uint32_t d) {
+    (void)c; (void)d;
+    return vm_ctl(op, arg);
+}
+
 typedef uint32_t (*syscall_fn)(uint32_t, uint32_t, uint32_t, uint32_t);
 
 static const syscall_fn syscall_table[SYS_COUNT] = {
@@ -315,6 +320,7 @@ static const syscall_fn syscall_table[SYS_COUNT] = {
     [SYS_VM_STAT]     = do_vm_stat,
     [SYS_VM_PTE]      = do_vm_pte,
     [SYS_SELF]        = do_self,
+    [SYS_VM_CTL]      = do_vm_ctl,
 };
 
 // ---------------------------------------------------------------- dispatch

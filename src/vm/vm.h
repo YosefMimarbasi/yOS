@@ -60,7 +60,18 @@ struct vm_stats {
     uint32_t swap_outs;    // dirty pages written to swap on eviction
     uint32_t evictions;    // pages removed from a frame (clean or dirty)
     uint32_t segfaults;    // tasks killed for bad accesses
+    uint32_t swap_used;    // swap slots holding a page
+    uint32_t swap_total;
+    uint32_t policy;       // VM_POLICY_*
 };
+
+// Page replacement policies (session 10)
+#define VM_POLICY_FIFO   0u   // evict the page that was loaded longest ago
+#define VM_POLICY_CLOCK  1u   // second chance: skip pages used recently
+
+// vm_ctl() operations
+#define VM_CTL_SET_POLICY  0u
+#define VM_CTL_RESET_STATS 1u
 
 void vm_init(void);
 void vm_release(struct task *t);       // free everything a dying task used
@@ -72,5 +83,6 @@ uint32_t vm_protect(uint32_t vaddr, uint32_t len, uint32_t flags);
 uint32_t vm_copy(uint32_t vaddr, uint8_t *buf, uint32_t len, bool to_vm);
 uint32_t vm_pte(uint32_t task_id, uint32_t vpn);
 void     vm_get_stats(struct vm_stats *out);
+uint32_t vm_ctl(uint32_t op, uint32_t arg);
 
 #endif

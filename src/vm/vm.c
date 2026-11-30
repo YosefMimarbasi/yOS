@@ -1,4 +1,5 @@
-// vm.c - Session 9: software-managed virtual memory with demand paging.
+// vm.c - software-managed virtual memory: demand paging, swapping, and
+// page replacement.
 //
 // The Cortex-M0+ has no MMU: the CPU cannot translate addresses by itself.
 // So the kernel does it in software. A task never touches its virtual
@@ -11,13 +12,20 @@
 //
 // Pages are allocated lazily ("demand paging"): vm_alloc() only marks pages
 // as existing. The first access to each one faults, and only then does the
-// kernel find a free frame and fill it with zeros.
+// kernel find a frame and fill it with zeros.
+//
+// When every frame is taken, a page fault must first EVICT some other page:
+// the replacement policy picks a victim; if the victim was modified (dirty)
+// it is written to swap; its page table entry is marked not-present; and its
+// frame is reused. When the victim's owner touches it again, it faults, and
+// the page is read back from swap.
 #include <stddef.h>
 
 #include "kernel/errors.h"
 #include "kernel/sched.h"
 #include "lib/kprintf.h"
 #include "lib/string.h"
+#include "vm/swap.h"
 #include "vm/vm.h"
 
 static struct vm_space spaces[MAX_TASKS];                  // one per task slot
@@ -35,6 +43,8 @@ struct frame {
 static struct frame frames[NUM_FRAMES];
 
 static struct vm_stats stats;
+static uint32_t policy = VM_POLICY_CLOCK;
+static uint32_t hand;      // the "clock hand": next frame to consider evicting
 
 void vm_init(void) {
     stats.frames_total = NUM_FRAMES;
@@ -44,20 +54,73 @@ static struct vm_space *space_of(const struct task *t) {
     return &spaces[t->id];
 }
 
-// ---------------------------------------------------------------- frames
+static uint32_t *pte_of_frame(uint32_t f) {
+    return &spaces[frames[f].owner].pte[frames[f].vpn];
+}
 
-static int frame_alloc(void) {
+// ---------------------------------------------------------------- replacement
+
+// Pick a frame to evict.
+//
+// FIFO: the hand simply cycles through the frames. Because each freed frame
+// immediately receives the newest page, the frame under the hand always
+// holds the page that has been resident longest.
+//
+// CLOCK (second chance): same circular sweep, but a page whose referenced
+// bit is set gets spared: we clear the bit and move on. Only a page that has
+// not been used since the hand last passed it is evicted. Pages in active
+// use therefore stay resident, approximating "least recently used" at the
+// cost of one bit per page. The loop ends within two sweeps.
+static uint32_t choose_victim(void) {
+    for (;;) {
+        uint32_t f = hand;
+        hand = (hand + 1) % NUM_FRAMES;
+        uint32_t *pte = pte_of_frame(f);
+        if (policy == VM_POLICY_CLOCK && (*pte & PTE_R)) {
+            *pte &= ~PTE_R;            // second chance
+            continue;
+        }
+        return f;
+    }
+}
+
+// Evict whatever page is in frame f, saving it to swap if needed.
+static uint32_t evict(uint32_t f) {
+    uint32_t *pte = pte_of_frame(f);
+    if (*pte & PTE_D) {
+        // Modified since it was loaded: the frame holds the only up-to-date
+        // copy, so it must be written out. Reuse its old slot if it has one.
+        if (!(*pte & PTE_S)) {
+            int slot = swap_alloc();
+            if (slot < 0) {
+                return (uint32_t)E_NOMEM;    // swap is full too
+            }
+            *pte = (*pte & ~(0xffu << 8)) | PTE_S | ((uint32_t)slot << 8);
+        }
+        swap_write(PTE_SLOT(*pte), frame_mem[f]);
+        stats.swap_outs++;
+    }
+    // A clean page is either all zeros (never written) or identical to its
+    // swap copy, so it can simply be dropped.
+    *pte &= ~(PTE_P | PTE_R | PTE_D | 0xffu);
+    frames[f].used = 0;
+    stats.frames_used--;
+    stats.evictions++;
+    return 0;
+}
+
+// Find a frame for a new page: a free one if possible, otherwise evict.
+static int frame_get(void) {
     for (uint32_t f = 0; f < NUM_FRAMES; f++) {
         if (!frames[f].used) {
             return (int)f;
         }
     }
-    return -1;             // physical memory is full (session 10 fixes this)
-}
-
-static void frame_free(uint32_t f) {
-    frames[f].used = 0;
-    stats.frames_used--;
+    uint32_t f = choose_victim();
+    if (evict(f) != 0) {
+        return -1;
+    }
+    return (int)f;
 }
 
 // ---------------------------------------------------------------- faults
@@ -65,12 +128,17 @@ static void frame_free(uint32_t f) {
 // The page is allocated but not present: give it a frame.
 static uint32_t page_fault(struct task *t, uint32_t vpn) {
     struct vm_space *vs = space_of(t);
-    int f = frame_alloc();
+    int f = frame_get();
     if (f < 0) {
         return (uint32_t)E_NOMEM;
     }
-    memset(frame_mem[f], 0, PAGE_SIZE);            // demand-zero
-    stats.zero_fills++;
+    if (vs->pte[vpn] & PTE_S) {
+        swap_read(PTE_SLOT(vs->pte[vpn]), frame_mem[f]);   // bring it back
+        stats.swap_ins++;
+    } else {
+        memset(frame_mem[f], 0, PAGE_SIZE);                // first touch
+        stats.zero_fills++;
+    }
 
     frames[f].used = 1;
     frames[f].owner = t->id;
@@ -197,14 +265,38 @@ uint32_t vm_pte(uint32_t task_id, uint32_t vpn) {
 }
 
 void vm_get_stats(struct vm_stats *out) {
+    stats.swap_used = swap_used();
+    stats.swap_total = SWAP_SLOTS;
+    stats.policy = policy;
     *out = stats;
+}
+
+uint32_t vm_ctl(uint32_t op, uint32_t arg) {
+    if (op == VM_CTL_SET_POLICY && (arg == VM_POLICY_FIFO || arg == VM_POLICY_CLOCK)) {
+        policy = arg;
+        return 0;
+    }
+    if (op == VM_CTL_RESET_STATS) {
+        uint32_t used = stats.frames_used;
+        memset(&stats, 0, sizeof stats);
+        stats.frames_total = NUM_FRAMES;
+        stats.frames_used = used;
+        return 0;
+    }
+    return (uint32_t)E_INVAL;
 }
 
 void vm_release(struct task *t) {
     struct vm_space *vs = space_of(t);
     for (uint32_t f = 0; f < NUM_FRAMES; f++) {
         if (frames[f].used && frames[f].owner == t->id) {
-            frame_free(f);
+            frames[f].used = 0;
+            stats.frames_used--;
+        }
+    }
+    for (uint32_t vpn = 0; vpn < VM_PAGES; vpn++) {
+        if (vs->pte[vpn] & PTE_S) {
+            swap_free(PTE_SLOT(vs->pte[vpn]));
         }
     }
     memset(vs, 0, sizeof *vs);

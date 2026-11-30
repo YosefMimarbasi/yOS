@@ -11,9 +11,6 @@ wait 50
 > vm
 ? frames: 0 of 16 in use
 ? (16 frames free)
-# Without swap, physical memory runs out after 16 pages.
-> run vmdemo 20
-? writing page 16 failed: -12 (out of physical frames)
 # Bad accesses are caught by the software MMU and kill only that task.
 > run vmsegv
 ? SEGMENTATION FAULT in task

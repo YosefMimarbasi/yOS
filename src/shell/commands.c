@@ -118,8 +118,16 @@ static void cmd_vm(int argc, char **argv) {
         vm_print_frames();
     } else if (argc == 2 && parse_uint(argv[1], &id) == 0) {
         vm_print_page_table(id);
+    } else if (argc == 2 && strcmp(argv[1], "reset") == 0) {
+        sys_vm_ctl(VM_CTL_RESET_STATS, 0);
+        uprintf("vm statistics reset\n");
+    } else if (argc == 3 && strcmp(argv[1], "policy") == 0 &&
+               (strcmp(argv[2], "fifo") == 0 || strcmp(argv[2], "clock") == 0)) {
+        bool clock = strcmp(argv[2], "clock") == 0;
+        sys_vm_ctl(VM_CTL_SET_POLICY, clock ? VM_POLICY_CLOCK : VM_POLICY_FIFO);
+        uprintf("page replacement policy: %s\n", argv[2]);
     } else {
-        uprintf("usage: vm [task id]\n");
+        uprintf("usage: vm [id] | vm reset | vm policy fifo|clock\n");
     }
 }
 
@@ -137,7 +145,7 @@ const struct command command_table[] = {
     {"run",       "run <app> [arg] [prio]", "start a program as a new task",      cmd_run},
     {"kill",      "kill <id>",              "stop a task",                        cmd_kill},
     {"inversion", "inversion",              "priority inversion experiment",      cmd_inversion},
-    {"vm",        "vm [id]",                "memory stats, or a task's page table", cmd_vm},
+    {"vm",        "vm [id|reset|policy p]", "memory stats / page table / policy", cmd_vm},
     {"clear",     "clear",                  "clear the screen",                   cmd_clear},
 };
 const uint32_t command_count = sizeof command_table / sizeof command_table[0];

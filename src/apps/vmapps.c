@@ -1,5 +1,7 @@
 // vmapps.c - programs that exercise virtual memory, plus the printing
 // helpers that the shell's "vm" command uses.
+#include <stdbool.h>
+
 #include "apps/apps.h"
 #include "kernel/kernel.h"
 #include "user/syscall.h"
@@ -42,6 +44,81 @@ void vm_print_stats(void) {
     uprintf("page faults: %lu  (zero-fill %lu, swap-in %lu)\n", s.faults, s.zero_fills, s.swap_ins);
     uprintf("evictions: %lu  (written to swap %lu)   segfaults: %lu\n", s.evictions, s.swap_outs,
             s.segfaults);
+    uprintf("swap: %lu of %lu slots in use   replacement policy: %s\n", s.swap_used, s.swap_total,
+            s.policy == VM_POLICY_CLOCK ? "clock" : "fifo");
+}
+
+static void touch(uint32_t vaddr, bool write) {
+    uint32_t v = vaddr;
+    if (write) {
+        sys_vm_write(vaddr, &v, sizeof v);
+    } else {
+        sys_vm_read(vaddr, &v, sizeof v);
+    }
+}
+
+// thrash [W]: repeatedly sweep a "working set" of W pages. With W <= 16 the
+// whole set fits in the 16 frames and only the first sweep faults. With
+// W > 16 it does not fit, and a sequential sweep is the worst case for
+// FIFO and clock alike: every single access faults ("thrashing").
+void app_thrash(void *arg) {
+    uint32_t w = arg ? (uint32_t)arg : 12;
+    const uint32_t rounds = 5;
+    if (w > 40) w = 40;
+    int base = sys_vm_alloc(w * PAGE_SIZE, VM_WRITE);
+    if (base < 0) {
+        uprintf("[thrash] vm_alloc failed: %d\n", base);
+        return;
+    }
+    struct vm_stats a, b;
+    sys_vm_stat(&a);
+    for (uint32_t r = 0; r < rounds; r++) {
+        for (uint32_t i = 0; i < w; i++) {
+            touch((uint32_t)base + i * PAGE_SIZE, true);
+        }
+    }
+    sys_vm_stat(&b);
+    uint32_t accesses = rounds * w, faults = b.faults - a.faults;
+    uint32_t io = (b.swap_ins - a.swap_ins) + (b.swap_outs - a.swap_outs);
+    uprintf("[thrash] working set %lu pages, %lu frames: %lu faults in %lu accesses (%lu%%)\n",
+            w, (uint32_t)NUM_FRAMES, faults, accesses, faults * 100 / accesses);
+    uprintf("[thrash] swap traffic: %lu pages in, %lu pages out\n",
+            b.swap_ins - a.swap_ins, b.swap_outs - a.swap_outs);
+    // Our swap is RAM, so this cost almost nothing. On an SD card, each
+    // page transfer would take roughly 2 ms:
+    uprintf("[thrash] on an SD card that swap traffic would take ~%lu ms\n", io * 2);
+}
+
+// hotcold [steps]: 8 "hot" pages are used constantly, while 16 "cold" pages
+// are each used once in a while. A good policy keeps the hot pages resident
+// and recycles frames among the cold ones. FIFO ignores usage, so it keeps
+// evicting hot pages too; clock sees their referenced bits and spares them.
+void app_hotcold(void *arg) {
+    uint32_t steps = arg ? (uint32_t)arg : 160;
+    const uint32_t hot = 8, cold = 16;
+    int base = sys_vm_alloc((hot + cold) * PAGE_SIZE, VM_WRITE);
+    if (base < 0) {
+        uprintf("[hotcold] vm_alloc failed: %d\n", base);
+        return;
+    }
+    struct vm_stats s;
+    sys_vm_stat(&s);
+    const char *pol = s.policy == VM_POLICY_CLOCK ? "clock" : "fifo";
+    uint32_t hot_faults = 0, cold_faults = 0, f0 = s.faults;
+    for (uint32_t step = 0; step < steps; step++) {
+        for (uint32_t i = 0; i < hot; i++) {
+            touch((uint32_t)base + i * PAGE_SIZE, false);
+        }
+        sys_vm_stat(&s);
+        hot_faults += s.faults - f0;
+        f0 = s.faults;
+        touch((uint32_t)base + (hot + step % cold) * PAGE_SIZE, true);
+        sys_vm_stat(&s);
+        cold_faults += s.faults - f0;
+        f0 = s.faults;
+    }
+    uprintf("[hotcold] policy %s: %lu faults on hot pages, %lu on cold pages (%lu steps)\n",
+            pol, hot_faults, cold_faults, steps);
 }
 
 // Who owns each physical frame? Found by scanning every task's page table.

@@ -64,5 +64,6 @@ int      sys_vm_write(uint32_t vaddr, const void *buf, uint32_t len);
 int      sys_vm_protect(uint32_t vaddr, uint32_t len, uint32_t flags);
 int      sys_vm_stat(struct vm_stats *out);
 uint32_t sys_vm_pte(uint32_t task_id, uint32_t vpn);               // raw PTE
+int      sys_vm_ctl(uint32_t op, uint32_t arg);                     // VM_CTL_*
 
 #endif
