@@ -1,11 +1,14 @@
-# Session 5: fixed-priority preemptive scheduling.
-# The high-priority periodic task must never miss a deadline, even while
-# lower-priority tasks keep the CPU busy.
-? Starting the scheduler.
+# Session 5: fixed-priority preemptive scheduling. The high-priority
+# periodic task must never miss a deadline, even while a lower-priority
+# task keeps the CPU 100% busy.
+? yOS>
+> run hog
+> run rt
 ~ [rt] 100 periods
 ~ [rt] 300 periods
 ~ overruns 0
-> s
+> ps
 ? NAME        PRIO
 ? blink          4
-? idle           7
+? idle           7 kern  ready
+? hog            6 user  ready

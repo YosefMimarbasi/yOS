@@ -1,14 +1,19 @@
 # Session 6: user tasks run unprivileged. Touching a system register from
 # user mode must fault, and the kernel must kill only the offending task.
-? Starting the scheduler.
-> s
+# Bad pointers passed to system calls are refused.
+? yOS>
+> ps
 ? MODE  STATE
-? console        3 user
+? shell          3 user
 ? idle           7 kern
-> x
-? Trying to switch off SysTick
+> run badptr
+? trying to switch off SysTick
 ? *** HARD FAULT *** in task
+? 'badptr'
 ? Task killed
+> run badsys
+? returned -14
 # ...and everything else keeps running:
 @ LED ON
-~ [rt] 100 periods
+> echo still alive
+? still alive

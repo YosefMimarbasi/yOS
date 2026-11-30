@@ -23,7 +23,11 @@
 #define SYS_MUTEX_LOCK   14
 #define SYS_MUTEX_UNLOCK 15
 #define SYS_CPU_TIME     16
+#define SYS_SPAWN        17
+#define SYS_KILL         18
+#define SYS_SEM_DESTROY  19
+#define SYS_MUTEX_DESTROY 20
 
-#define SYS_COUNT        17
+#define SYS_COUNT        21
 
 #endif

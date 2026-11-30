@@ -1,14 +1,13 @@
 # Session 3: SysTick, UART receive interrupt, and the HardFault handler.
 ? yOS booting
-? Keys:
+? yOS>
 wait 1200
-> u
-? uptime:
-? ms (SysTick)
-> abc
+> uptime
+? uptime: 12
+> echo abc
 ? abc
 @ LED ON
-> f
+> run crash
 ? *** HARD FAULT ***
 ? pc  =
 ? Task killed

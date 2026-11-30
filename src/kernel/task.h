@@ -53,6 +53,9 @@ struct task {
 struct task *task_create(const char *name, task_entry_t entry, void *arg,
                          uint8_t priority, uint32_t flags);
 
+// Deepest stack usage so far, in bytes.
+uint32_t task_stack_used(const struct task *t);
+
 extern struct task task_table[MAX_TASKS];
 
 #endif

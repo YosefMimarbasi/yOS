@@ -17,6 +17,8 @@ struct task_info {
     uint8_t  privileged;
     char     name[12];
     uint32_t run_ticks;
+    uint32_t stack_used;     // high-water mark, bytes
+    uint32_t stack_size;
 };
 
 enum led_op { LED_OFF = 0, LED_ON = 1, LED_TOGGLE = 2 };
@@ -45,5 +47,11 @@ int      sys_mutex_create(bool priority_inheritance); // id, or -1
 int      sys_mutex_lock(uint32_t id);
 int      sys_mutex_unlock(uint32_t id);
 uint32_t sys_cpu_time(void);        // CPU time this task has used, in ms
+int      sys_sem_destroy(uint32_t id);
+int      sys_mutex_destroy(uint32_t id);
+
+// Start a new (unprivileged) task running entry(arg). Returns its id.
+int      sys_spawn(const char *name, void (*entry)(void *), void *arg, uint32_t priority);
+int      sys_kill(uint32_t id);
 
 #endif

@@ -51,6 +51,19 @@ static bool user_range_ok(const void *ptr, uint32_t len, bool write) {
     return false;
 }
 
+// A NUL-terminated string of at most max_len characters, readable by the task.
+static bool user_string_ok(const char *s, uint32_t max_len) {
+    for (uint32_t i = 0; i <= max_len; i++) {
+        if (!user_range_ok(s + i, 1, false)) {
+            return false;
+        }
+        if (s[i] == '\0') {
+            return true;
+        }
+    }
+    return false;                                       // too long
+}
+
 // ---------------------------------------------------------------- implementations
 // Each takes up to four arguments (the task's r0-r3) and returns r0.
 // Errors are reported as negative numbers.
@@ -128,6 +141,8 @@ static uint32_t do_task_info(uint32_t index, uint32_t out, uint32_t c, uint32_t 
     info->privileged = t->privileged;
     memcpy(info->name, t->name, sizeof info->name);
     info->run_ticks = t->run_ticks;
+    info->stack_used = task_stack_used(t);
+    info->stack_size = STACK_SIZE;
     return 0;
 }
 
@@ -176,6 +191,52 @@ static uint32_t do_cpu_time(uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
     return current_task->run_ticks;
 }
 
+static uint32_t do_sem_destroy(uint32_t id, uint32_t b, uint32_t c, uint32_t d) {
+    (void)b; (void)c; (void)d;
+    struct semaphore *s = sem_get(id);
+    return s ? sem_destroy(s) : (uint32_t)E_PERM;
+}
+
+static uint32_t do_mutex_destroy(uint32_t id, uint32_t b, uint32_t c, uint32_t d) {
+    (void)b; (void)c; (void)d;
+    struct mutex *m = mutex_get(id);
+    return m ? mutex_destroy(m) : (uint32_t)E_PERM;
+}
+
+// Spawn a user task. The entry point must be code in flash (a user task
+// must not be able to make the kernel jump into RAM it filled itself), and
+// user tasks may not create tasks more urgent than priority 1.
+static uint32_t do_spawn(uint32_t name, uint32_t entry, uint32_t arg, uint32_t prio) {
+    if (!user_string_ok((const char *)name, 31)) {
+        return (uint32_t)E_FAULT;
+    }
+    if (entry < 0x10000000u || entry >= (uint32_t)&__flash_end || !(entry & 1u)) {
+        return (uint32_t)E_FAULT;                       // must be Thumb code in flash
+    }
+    if (prio < 1 || prio >= PRIO_IDLE) {
+        return (uint32_t)E_INVAL;
+    }
+    struct task *t = task_create((const char *)name, (task_entry_t)entry, (void *)arg,
+                                 (uint8_t)prio, TASK_USER);
+    return t ? t->id : (uint32_t)E_NOMEM;
+}
+
+static uint32_t do_kill(uint32_t id, uint32_t b, uint32_t c, uint32_t d) {
+    (void)b; (void)c; (void)d;
+    if (id >= MAX_TASKS) {
+        return (uint32_t)E_INVAL;
+    }
+    struct task *t = &task_table[id];
+    if (t->state == TASK_UNUSED || t->state == TASK_DEAD) {
+        return (uint32_t)E_INVAL;
+    }
+    if (t->privileged) {
+        return (uint32_t)E_PERM;                        // can't kill kernel tasks
+    }
+    sched_kill(t);
+    return 0;
+}
+
 typedef uint32_t (*syscall_fn)(uint32_t, uint32_t, uint32_t, uint32_t);
 
 static const syscall_fn syscall_table[SYS_COUNT] = {
@@ -196,6 +257,10 @@ static const syscall_fn syscall_table[SYS_COUNT] = {
     [SYS_MUTEX_LOCK]  = do_mutex_lock,
     [SYS_MUTEX_UNLOCK]= do_mutex_unlock,
     [SYS_CPU_TIME]    = do_cpu_time,
+    [SYS_SPAWN]       = do_spawn,
+    [SYS_KILL]        = do_kill,
+    [SYS_SEM_DESTROY] = do_sem_destroy,
+    [SYS_MUTEX_DESTROY] = do_mutex_destroy,
 };
 
 // ---------------------------------------------------------------- dispatch

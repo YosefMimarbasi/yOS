@@ -32,6 +32,7 @@ void sched_wake_all(struct list_node *queue, uint32_t result);
 void sched_set_priority(struct task *t, uint8_t prio);
 
 void sched_kill_current(void);       // end the running task (handler mode only)
+void sched_kill(struct task *t);     // end any task
 uint32_t sched_ticks(void);          // milliseconds since sched_start()
 uint32_t sched_idle_ticks(void);     // how many of those the idle task ran
 

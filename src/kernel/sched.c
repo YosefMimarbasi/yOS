@@ -298,6 +298,32 @@ void sched_kill_current(void) {
     irq_restore(s);
 }
 
+// Kill any task. The running task is handled by sched_kill_current(); any
+// other task is not using its stack, so we can unlink it and free its slot
+// at once.
+void sched_kill(struct task *t) {
+    if (t == current_task) {
+        sched_kill_current();
+        return;
+    }
+    uint32_t s = irq_save();
+    sync_release_all(t);
+    struct mutex *waiting_for = t->blocked_on;
+    if (t->state == TASK_READY) {
+        unready(t);
+    } else {
+        list_remove(&t->node);         // wait queue (if any)
+    }
+    list_remove(&t->sleep_node);       // sleep list (if any)
+    t->wait_queue = NULL;
+    t->blocked_on = NULL;
+    t->state = TASK_UNUSED;
+    if (waiting_for) {
+        sync_waiter_left(waiting_for); // may lower the owner's boosted priority
+    }
+    irq_restore(s);
+}
+
 uint32_t sched_ticks(void) {
     return ticks;
 }

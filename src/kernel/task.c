@@ -31,6 +31,19 @@ static uint32_t task_stacks[MAX_TASKS][STACK_SIZE / 4] __attribute__((aligned(8)
 
 #define XPSR_THUMB (1u << 24)
 
+// Every new stack is "painted" with this pattern. Later, the first word
+// (counting up from the bottom) that no longer holds it shows how deep the
+// stack has ever grown: its high-water mark.
+#define STACK_PAINT 0xdeadbeefu
+
+uint32_t task_stack_used(const struct task *t) {
+    uint32_t words = STACK_SIZE / 4, i = 0;
+    while (i < words && t->stack_base[i] == STACK_PAINT) {
+        i++;
+    }
+    return (words - i) * 4;
+}
+
 // A task's entry function "returns" here. It runs in the task's own (possibly
 // unprivileged) mode, so it must exit through a system call.
 static void task_exit_trampoline(void) {
@@ -66,6 +79,10 @@ struct task *task_create(const char *name, task_entry_t entry, void *arg,
     list_init(&t->node);
     list_init(&t->sleep_node);
     list_init(&t->held_mutexes);
+
+    for (uint32_t i = 0; i < STACK_SIZE / 4; i++) {
+        t->stack_base[i] = STACK_PAINT;
+    }
 
     uint32_t *sp = t->stack_base + STACK_SIZE / 4;   // one past the top
     *--sp = XPSR_THUMB;                // xpsr

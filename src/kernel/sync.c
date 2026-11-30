@@ -49,6 +49,15 @@ uint32_t sem_wait(struct semaphore *s, uint32_t timeout_ms, bool may_block) {
     return E_AGAIN;   // placeholder; overwritten when we are woken
 }
 
+// Only an idle semaphore can be destroyed: nobody may be waiting on it.
+uint32_t sem_destroy(struct semaphore *s) {
+    if (!list_empty(&s->waiters)) {
+        return (uint32_t)E_AGAIN;
+    }
+    s->used = false;
+    return 0;
+}
+
 void sem_post(struct semaphore *s) {
     // If someone is waiting, hand the unit straight to the most urgent
     // waiter instead of incrementing the count; otherwise a third task
@@ -155,6 +164,22 @@ static uint32_t unlock_as(struct mutex *m, struct task *self) {
 
 uint32_t mutex_unlock(struct mutex *m) {
     return unlock_as(m, current_task);
+}
+
+uint32_t mutex_destroy(struct mutex *m) {
+    if (m->owner || !list_empty(&m->waiters)) {
+        return (uint32_t)E_AGAIN;    // still in use
+    }
+    m->used = false;
+    return 0;
+}
+
+// A waiter gave up (it was killed): the owner may no longer deserve the
+// priority it inherited from that waiter.
+void sync_waiter_left(struct mutex *m) {
+    if (m->owner) {
+        recompute_priority(m->owner);
+    }
 }
 
 // A dying task must not take its locks to the grave: unlock everything it

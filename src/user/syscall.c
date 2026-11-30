@@ -33,3 +33,9 @@ __attribute__((naked)) int      sys_mutex_create(bool pi)               { (void)
 __attribute__((naked)) int      sys_mutex_lock(uint32_t id)             { (void)id; SYSCALL_STUB(SYS_MUTEX_LOCK); }
 __attribute__((naked)) int      sys_mutex_unlock(uint32_t id)           { (void)id; SYSCALL_STUB(SYS_MUTEX_UNLOCK); }
 __attribute__((naked)) uint32_t sys_cpu_time(void)                      { SYSCALL_STUB(SYS_CPU_TIME); }
+__attribute__((naked)) int      sys_sem_destroy(uint32_t id)            { (void)id; SYSCALL_STUB(SYS_SEM_DESTROY); }
+__attribute__((naked)) int      sys_mutex_destroy(uint32_t id)          { (void)id; SYSCALL_STUB(SYS_MUTEX_DESTROY); }
+__attribute__((naked)) int      sys_spawn(const char *n, void (*e)(void *), void *a, uint32_t p) {
+    (void)n; (void)e; (void)a; (void)p; SYSCALL_STUB(SYS_SPAWN);
+}
+__attribute__((naked)) int      sys_kill(uint32_t id)                   { (void)id; SYSCALL_STUB(SYS_KILL); }

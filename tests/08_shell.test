@@ -1,0 +1,23 @@
+# Session 8: the shell.
+? yOS shell
+? yOS>
+> help
+? run <app> [arg] [prio]
+> apps
+? counter
+? badsys
+> nosuchcommand
+? unknown command: nosuchcommand
+> run nosuchapp
+? no such app
+> run blink 100
+? started 'blink' as task
+> ps
+? STACK
+? blink          4 user  sleeping
+> kill 2
+? kill: task 2 is a kernel task
+> kill 3
+? killed task 3
+> kill 9
+? kill: no task 9
