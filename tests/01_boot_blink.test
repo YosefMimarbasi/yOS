@@ -1,0 +1,4 @@
+# Session 1: the boot chain works if the LED toggles.
+@ LED ON
+@ LED off
+@ LED ON

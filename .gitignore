@@ -1,0 +1,18 @@
+# Build output
+build/
+*.elf
+*.bin
+*.uf2
+*.map
+*.o
+
+# Simulator dependencies
+node_modules/
+
+# Editor / OS clutter
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Python bytecode
+__pycache__/

@@ -1,0 +1,9 @@
+{
+  "name": "yos-sim",
+  "private": true,
+  "description": "Runs yOS firmware in the rp2040js RP2040 emulator",
+  "type": "module",
+  "dependencies": {
+    "rp2040js": "^1.4.3"
+  }
+}
