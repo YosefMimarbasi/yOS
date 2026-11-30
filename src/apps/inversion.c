@@ -12,10 +12,11 @@
 #include "user/syscall.h"
 #include "user/ulib.h"
 
-// Ids shared by the demo tasks.
-static int go_low, go_mid, go_high, done;
-static int demo_mutex;
-static int demo_inherit;
+// Ids shared by the demo tasks. They are globals used by several user
+// tasks, so they must live in the shared user data area.
+static int go_low USER_DATA, go_mid USER_DATA, go_high USER_DATA, done USER_DATA;
+static int demo_mutex USER_DATA;
+static int demo_inherit USER_DATA;
 
 // Spin until we have used `ms` milliseconds of CPU time. Time spent
 // preempted does not count, so this models real computation.

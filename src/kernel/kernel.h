@@ -4,7 +4,8 @@
 
 #define TICK_HZ          1000u   // SysTick rate: one tick = 1 ms
 #define MAX_TASKS        12u     // size of the static task table
-#define STACK_SIZE       1024u   // bytes per task stack (power of two: see session 11)
+#define STACK_SIZE       2048u   // bytes per task stack (power of two for the MPU)
+#define STACK_RED_ZONE   128u    // bottom bytes that must stay unused
 #define TIME_SLICE_TICKS 10u     // round-robin quantum among equal priorities: 10 ms
 
 // Priorities: 0 is the most urgent. The idle task alone uses the lowest.

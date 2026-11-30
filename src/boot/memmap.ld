@@ -53,6 +53,17 @@ SECTIONS
      * reset handler simply zeroes this range. */
     .bss (NOLOAD) : {
         __bss_start = .;
+
+        /* The one block of RAM that unprivileged tasks may share (session
+         * 11). An MPU region must be a power of two in size and aligned to
+         * its size, so it is exactly 1 KB, 1 KB-aligned. Being inside .bss,
+         * it is zeroed at boot: user globals must start out as zero. */
+        . = ALIGN(1024);
+        __user_data_start = .;
+        *(.user_data*)
+        . = __user_data_start + 1024;
+        __user_data_end = .;
+
         *(.bss*)
         *(COMMON)
         . = ALIGN(4);
@@ -66,3 +77,4 @@ SECTIONS
 ASSERT(SIZEOF(.boot2) == 256, "boot2 must be exactly 256 bytes")
 ASSERT(ADDR(.vectors) == 0x10000100, "vector table must follow boot2")
 ASSERT(__bss_end <= __stack_top - __stack_size, "RAM overflow: globals collide with the main stack")
+

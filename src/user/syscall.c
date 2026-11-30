@@ -40,6 +40,7 @@ __attribute__((naked)) int      sys_spawn(const char *n, void (*e)(void *), void
 }
 __attribute__((naked)) int      sys_kill(uint32_t id)                   { (void)id; SYSCALL_STUB(SYS_KILL); }
 __attribute__((naked)) int      sys_self(void)                          { SYSCALL_STUB(SYS_SELF); }
+__attribute__((naked)) int      sys_meminfo(struct mem_info *o)         { (void)o; SYSCALL_STUB(SYS_MEMINFO); }
 __attribute__((naked)) int      sys_vm_alloc(uint32_t n, uint32_t f)    { (void)n; (void)f; SYSCALL_STUB(SYS_VM_ALLOC); }
 __attribute__((naked)) int      sys_vm_read(uint32_t v, void *b, uint32_t n) { (void)v; (void)b; (void)n; SYSCALL_STUB(SYS_VM_READ); }
 __attribute__((naked)) int      sys_vm_write(uint32_t v, const void *b, uint32_t n) { (void)v; (void)b; (void)n; SYSCALL_STUB(SYS_VM_WRITE); }

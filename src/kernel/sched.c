@@ -20,7 +20,9 @@
 #include "arch/cm0.h"
 #include "hal/clocks.h"
 #include "kernel/sched.h"
+#include "kernel/mpu.h"
 #include "kernel/sync.h"
+#include "lib/kprintf.h"
 #include "vm/vm.h"
 
 struct task *current_task;
@@ -204,6 +206,22 @@ static void reap(struct task *dead) {
 struct task *sched_switch(void) {
     struct task *prev = current_task;
 
+    // Stack overflow check: did the outgoing task write into its red zone?
+    if (prev->id < MAX_TASKS && prev->state != TASK_DEAD && task_stack_overflowed(prev)) {
+        kprintf("\n*** STACK OVERFLOW in task %u '%s' (used %lu of %u bytes)\n",
+                prev->id, prev->name, task_stack_used(prev), STACK_SIZE);
+        kprintf("Task killed; the rest of the system keeps running.\n");
+        sync_release_all(prev);
+        vm_release(prev);
+        if (prev->blocked_on) {
+            struct mutex *m = prev->blocked_on;
+            prev->blocked_on = NULL;
+            list_remove(&prev->node);
+            sync_waiter_left(m);
+        }
+        prev->state = TASK_DEAD;      // reaped just below
+    }
+
     if (prev->state == TASK_RUNNING) {
         make_ready(prev);          // preempted or yielded: back of its queue
     } else if (prev->state == TASK_DEAD) {
@@ -221,6 +239,9 @@ struct task *sched_switch(void) {
     // takes effect when the exception returns into the new task.
     uint32_t control = next->privileged ? 0u : 1u;
     __asm volatile("msr control, %0" :: "r"(control) : "memory");
+
+    // Memory protection: the new task may touch its own stack, no other.
+    mpu_switch_to(next);
     return next;
 }
 

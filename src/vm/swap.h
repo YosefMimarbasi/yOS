@@ -11,5 +11,6 @@ void     swap_free(uint32_t slot);
 void     swap_read(uint32_t slot, uint8_t *page);  // slot -> frame
 void     swap_write(uint32_t slot, const uint8_t *page);
 uint32_t swap_used(void);
+const void *swap_base(void);
 
 #endif

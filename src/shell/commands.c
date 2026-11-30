@@ -131,6 +131,30 @@ static void cmd_vm(int argc, char **argv) {
     }
 }
 
+static void cmd_mem(int argc, char **argv) {
+    (void)argc; (void)argv;
+    struct mem_info m;
+    sys_meminfo(&m);
+    uprintf("FLASH 0x%08lx-0x%08lx  code + constants (%lu bytes)\n", m.flash_start, m.flash_end,
+            m.flash_end - m.flash_start);
+    uprintf("RAM   0x%08lx-0x%08lx  all globals (%lu bytes), including:\n", m.ram_start,
+            m.statics_end, m.statics_end - m.ram_start);
+    uprintf("        0x%08lx  user data, shared by user tasks (%lu bytes)\n", m.user_data_start,
+            m.user_data_end - m.user_data_start);
+    uprintf("        0x%08lx  task stacks (%lu bytes)\n", m.stacks_start, m.stacks_size);
+    uprintf("        0x%08lx  VM swap area (%lu bytes)\n", m.swap_start, m.swap_size);
+    uprintf("        0x%08lx  VM page frames (%lu bytes)\n", m.frames_start, m.frames_size);
+    uprintf("      0x%08lx-0x%08lx  main stack (kernel + interrupts, %lu bytes)\n",
+            m.ram_end - m.main_stack_size, m.ram_end, m.main_stack_size);
+    uprintf("      %lu bytes of RAM unused\n", m.ram_end - m.main_stack_size - m.statics_end);
+    if (m.mpu_regions) {
+        uprintf("MPU   present, %lu regions: user tasks see only flash, user data, own stack\n",
+                m.mpu_regions);
+    } else {
+        uprintf("MPU   not present (emulator): protection is by software checks only\n");
+    }
+}
+
 static void cmd_clear(int argc, char **argv) {
     (void)argc; (void)argv;
     uprintf("\x1b[2J\x1b[H");   // ANSI: clear screen, cursor to top-left
@@ -146,6 +170,7 @@ const struct command command_table[] = {
     {"kill",      "kill <id>",              "stop a task",                        cmd_kill},
     {"inversion", "inversion",              "priority inversion experiment",      cmd_inversion},
     {"vm",        "vm [id|reset|policy p]", "memory stats / page table / policy", cmd_vm},
+    {"mem",       "mem",                    "memory map and protection",          cmd_mem},
     {"clear",     "clear",                  "clear the screen",                   cmd_clear},
 };
 const uint32_t command_count = sizeof command_table / sizeof command_table[0];

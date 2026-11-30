@@ -21,7 +21,7 @@
 #define KEY_ESC       0x1b
 #define KEY_DEL       0x7f
 
-static char history[LINE_MAX];   // the previous command, for the up arrow
+static char history[LINE_MAX] USER_DATA;   // previous command, for the up arrow
 
 static void erase_chars(int n) {
     while (n-- > 0) {

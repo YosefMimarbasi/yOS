@@ -25,9 +25,14 @@
 
 struct task task_table[MAX_TASKS];
 
-// One stack per task slot. 8-byte alignment is required by the ARM calling
-// convention (AAPCS) at every public function boundary.
-static uint32_t task_stacks[MAX_TASKS][STACK_SIZE / 4] __attribute__((aligned(8)));
+// One stack per task slot. Each is aligned to its own size so that a single
+// MPU region can cover exactly one stack (session 11); that also satisfies
+// the 8-byte alignment the ARM calling convention requires.
+static uint32_t task_stacks[MAX_TASKS][STACK_SIZE / 4] __attribute__((aligned(STACK_SIZE)));
+
+uint32_t *task_stacks_base(void) {
+    return &task_stacks[0][0];
+}
 
 #define XPSR_THUMB (1u << 24)
 
@@ -42,6 +47,19 @@ uint32_t task_stack_used(const struct task *t) {
         i++;
     }
     return (words - i) * 4;
+}
+
+// The bottom STACK_RED_ZONE bytes of every stack should never be used. If
+// any of them has lost its paint, the task has (nearly) overflowed: stop it
+// before it scribbles over the stack below. The scheduler checks this on
+// every context switch.
+bool task_stack_overflowed(const struct task *t) {
+    for (uint32_t i = 0; i < STACK_RED_ZONE / 4; i++) {
+        if (t->stack_base[i] != STACK_PAINT) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // A task's entry function "returns" here. It runs in the task's own (possibly

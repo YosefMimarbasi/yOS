@@ -87,6 +87,38 @@ static void app_badsys(void *arg) {
     uprintf("badsys: sys_write(kernel address) returned %d (E_FAULT = %d)\n", r, E_FAULT);
 }
 
+// stackbomb: recurse until the stack runs out. Each level uses a little
+// stack and then sleeps, so the scheduler (which checks the red zone at every
+// context switch) catches it while it is still inside its own red zone.
+// (No printing down here: uprintf's 160-byte buffer would jump right over
+// the 128-byte red zone into the next stack before anyone could notice.)
+static uint32_t recurse(uint32_t depth) {
+    volatile uint8_t frame[48];            // make each level use some stack
+    frame[0] = (uint8_t)depth;
+    sys_sleep(1);
+    if (depth > 10000) {
+        return 0;                          // never reached: the stack runs out first
+    }
+    return recurse(depth + 1) + frame[0];  // not a tail call: frames pile up
+}
+
+static void app_stackbomb(void *arg) {
+    (void)arg;
+    uprintf("[stackbomb] recursing, one level per millisecond...\n");
+    recurse(1);
+}
+
+// spy: read kernel memory with an ordinary pointer, no system call. With the
+// MPU on, this faults. Without one (the emulator) it succeeds, which is
+// exactly the hole the MPU closes.
+static void app_spy(void *arg) {
+    (void)arg;
+    volatile uint32_t *kernel = (volatile uint32_t *)0x20000000;
+    uprintf("[spy] reading kernel RAM at 0x20000000 directly...\n");
+    uint32_t v = *kernel;
+    uprintf("[spy] got 0x%08lx: no MPU stopped me (true on the emulator only)\n", v);
+}
+
 const struct app app_table[] = {
     {"blink",   app_blink,   4, "toggle the LED every [arg] ms (default 500)"},
     {"counter", app_counter, 5, "print 5 lines, busy 100 ms each; arg = label"},
@@ -100,6 +132,8 @@ const struct app app_table[] = {
     {"vmro",    app_vmro,    5, "write to a read-only page"},
     {"thrash",  app_thrash,  5, "sweep a working set of [arg] pages"},
     {"hotcold", app_hotcold, 5, "hot/cold access pattern: fifo vs clock"},
+    {"stackbomb", app_stackbomb, 5, "recurse until the stack overflows"},
+    {"spy",     app_spy,     5, "read kernel memory directly (MPU test)"},
 };
 const uint32_t app_count = sizeof app_table / sizeof app_table[0];
 

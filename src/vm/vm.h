@@ -74,6 +74,7 @@ struct vm_stats {
 #define VM_CTL_RESET_STATS 1u
 
 void vm_init(void);
+const void *vm_frames_base(void);      // for the shell's "mem" command
 void vm_release(struct task *t);       // free everything a dying task used
 
 // System call back-ends (kernel context). Addresses are virtual addresses

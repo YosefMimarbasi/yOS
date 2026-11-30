@@ -10,6 +10,26 @@
 #include "kernel/errors.h"
 #include "vm/vm.h"
 
+// User tasks may only touch their own stack and this one shared 1 KB area
+// (enforced by the MPU on real hardware; see kernel/mpu.c). A global that
+// user code reads or writes must be declared with USER_DATA, and must start
+// out as zero:
+//     static int counter USER_DATA;
+#define USER_DATA __attribute__((section(".user_data")))
+
+// Memory layout, filled in by sys_meminfo() (for the shell's "mem" command).
+struct mem_info {
+    uint32_t flash_start, flash_end;       // code + constants
+    uint32_t ram_start, ram_end;
+    uint32_t statics_end;                  // end of all global variables
+    uint32_t user_data_start, user_data_end;
+    uint32_t stacks_start, stacks_size;    // all task stacks
+    uint32_t frames_start, frames_size;    // VM page frames
+    uint32_t swap_start, swap_size;        // VM swap area
+    uint32_t main_stack_size;              // kernel/exception stack at the top
+    uint32_t mpu_regions;                  // 0 = no MPU (e.g. the emulator)
+};
+
 // Snapshot of one task, copied out by sys_task_info().
 struct task_info {
     uint8_t  id;
@@ -55,6 +75,7 @@ int      sys_mutex_destroy(uint32_t id);
 int      sys_spawn(const char *name, void (*entry)(void *), void *arg, uint32_t priority);
 int      sys_kill(uint32_t id);
 int      sys_self(void);             // the calling task's id
+int      sys_meminfo(struct mem_info *out);
 
 // Virtual memory (see vm/vm.h). Virtual addresses live in the calling
 // task's own 64 KB address space; they are NOT ordinary pointers.

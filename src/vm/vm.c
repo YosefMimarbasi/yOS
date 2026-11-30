@@ -50,6 +50,10 @@ void vm_init(void) {
     stats.frames_total = NUM_FRAMES;
 }
 
+const void *vm_frames_base(void) {
+    return frame_mem;
+}
+
 static struct vm_space *space_of(const struct task *t) {
     return &spaces[t->id];
 }

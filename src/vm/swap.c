@@ -41,6 +41,10 @@ void swap_write(uint32_t slot, const uint8_t *page) {
     memcpy(swap_store[slot], page, PAGE_SIZE);
 }
 
+const void *swap_base(void) {
+    return swap_store;
+}
+
 uint32_t swap_used(void) {
     return used;
 }

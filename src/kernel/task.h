@@ -3,6 +3,7 @@
 #ifndef KERNEL_TASK_H
 #define KERNEL_TASK_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "kernel/kernel.h"
@@ -55,6 +56,11 @@ struct task *task_create(const char *name, task_entry_t entry, void *arg,
 
 // Deepest stack usage so far, in bytes.
 uint32_t task_stack_used(const struct task *t);
+
+// Has the task written into the red zone at the bottom of its stack?
+bool task_stack_overflowed(const struct task *t);
+
+uint32_t *task_stacks_base(void);   // start of the stack pool (for "mem")
 
 extern struct task task_table[MAX_TASKS];
 

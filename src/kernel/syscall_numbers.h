@@ -35,7 +35,8 @@
 #define SYS_VM_PTE       26
 #define SYS_SELF         27
 #define SYS_VM_CTL       28
+#define SYS_MEMINFO      29
 
-#define SYS_COUNT        29
+#define SYS_COUNT        30
 
 #endif

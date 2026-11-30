@@ -17,20 +17,26 @@
 #include "hal/timer.h"
 #include "kernel/console.h"
 #include "kernel/errors.h"
+#include "kernel/mpu.h"
 #include "kernel/sched.h"
 #include "kernel/sync.h"
 #include "kernel/syscall_numbers.h"
 #include "kernel/task.h"
 #include "lib/string.h"
 #include "user/syscall.h"
+#include "vm/swap.h"
 
 // ---------------------------------------------------------------- pointer checks
 // Never trust a pointer from user code: a buggy or malicious task could pass
 // the address of kernel data and trick the kernel into overwriting it.
-// Unprivileged tasks may only pass pointers into their own stack (read or
-// write) or into flash (read only: string literals, const tables).
+// Unprivileged tasks may only pass pointers into their own stack or the
+// shared user data area (read or write), or into flash (read only: string
+// literals, const tables). These are exactly the regions the MPU lets them
+// touch themselves, so the kernel never does on a task's behalf what the
+// task could not do directly.
 
-extern uint32_t __flash_end;   // linker script
+extern uint32_t __flash_end, __user_data_start, __user_data_end;   // linker script
+extern uint32_t __bss_end, __stack_top, __stack_size;
 
 static bool user_range_ok(const void *ptr, uint32_t len, bool write) {
     struct task *t = current_task;
@@ -44,6 +50,9 @@ static bool user_range_ok(const void *ptr, uint32_t len, bool write) {
     uintptr_t lo = (uintptr_t)t->stack_base;
     if (a >= lo && a + len <= lo + STACK_SIZE) {
         return true;                                    // own stack
+    }
+    if (a >= (uintptr_t)&__user_data_start && a + len <= (uintptr_t)&__user_data_end) {
+        return true;                                    // shared user data
     }
     if (!write && a >= 0x10000000u && a + len <= (uintptr_t)&__flash_end) {
         return true;                                    // flash
@@ -284,6 +293,30 @@ static uint32_t do_vm_pte(uint32_t task_id, uint32_t vpn, uint32_t c, uint32_t d
     return vm_pte(task_id, vpn);
 }
 
+static uint32_t do_meminfo(uint32_t out, uint32_t b, uint32_t c, uint32_t d) {
+    (void)b; (void)c; (void)d;
+    if (!user_range_ok((void *)out, sizeof(struct mem_info), true)) {
+        return (uint32_t)E_FAULT;
+    }
+    struct mem_info *m = (struct mem_info *)out;
+    m->flash_start = 0x10000000u;
+    m->flash_end = (uint32_t)&__flash_end;
+    m->ram_start = 0x20000000u;
+    m->ram_end = (uint32_t)&__stack_top;
+    m->statics_end = (uint32_t)&__bss_end;
+    m->user_data_start = (uint32_t)&__user_data_start;
+    m->user_data_end = (uint32_t)&__user_data_end;
+    m->stacks_start = (uint32_t)task_stacks_base();
+    m->stacks_size = MAX_TASKS * STACK_SIZE;
+    m->frames_start = (uint32_t)vm_frames_base();
+    m->frames_size = NUM_FRAMES * PAGE_SIZE;
+    m->swap_start = (uint32_t)swap_base();
+    m->swap_size = SWAP_SLOTS * PAGE_SIZE;
+    m->main_stack_size = (uint32_t)&__stack_size;
+    m->mpu_regions = mpu_regions();
+    return 0;
+}
+
 static uint32_t do_vm_ctl(uint32_t op, uint32_t arg, uint32_t c, uint32_t d) {
     (void)c; (void)d;
     return vm_ctl(op, arg);
@@ -321,6 +354,7 @@ static const syscall_fn syscall_table[SYS_COUNT] = {
     [SYS_VM_PTE]      = do_vm_pte,
     [SYS_SELF]        = do_self,
     [SYS_VM_CTL]      = do_vm_ctl,
+    [SYS_MEMINFO]     = do_meminfo,
 };
 
 // ---------------------------------------------------------------- dispatch

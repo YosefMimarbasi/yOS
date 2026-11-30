@@ -1,0 +1,25 @@
+# Session 11: memory protection.
+# The emulator has no MPU; the kernel must detect that and say so.
+? MPU: not present
+? yOS>
+> mem
+? user data, shared by user tasks (1024 bytes)
+? task stacks (24576 bytes)
+? MPU   not present (emulator)
+# Stack overflow is caught by the red-zone check at a context switch,
+# before the task leaves its own stack.
+> run stackbomb
+? recursing
+? *** STACK OVERFLOW in task
+? Task killed
+# The overflowing task's neighbour (the idle task, just below it in memory)
+# is unharmed and the system carries on.
+> ps
+? idle           7 kern  ready
+# The shell still works (its history buffer now lives in USER_DATA).
+> echo remembered
+? remembered
+# Without an MPU, nothing stops a user task reading kernel RAM directly:
+> run spy
+? [spy] reading kernel RAM at 0x20000000 directly...
+? no MPU stopped me
