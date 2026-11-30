@@ -26,3 +26,10 @@ __attribute__((naked)) int      sys_getc(void)                          { SYSCAL
 __attribute__((naked)) void     sys_led(enum led_op op)                 { (void)op; SYSCALL_STUB(SYS_LED); }
 __attribute__((naked)) int      sys_task_info(uint32_t i, struct task_info *o) { (void)i; (void)o; SYSCALL_STUB(SYS_TASK_INFO); }
 __attribute__((naked)) uint64_t sys_uptime_us(void)                     { SYSCALL_STUB(SYS_UPTIME_US); }
+__attribute__((naked)) int      sys_sem_create(int32_t v)               { (void)v; SYSCALL_STUB(SYS_SEM_CREATE); }
+__attribute__((naked)) int      sys_sem_wait(uint32_t id, uint32_t t)   { (void)id; (void)t; SYSCALL_STUB(SYS_SEM_WAIT); }
+__attribute__((naked)) int      sys_sem_post(uint32_t id)               { (void)id; SYSCALL_STUB(SYS_SEM_POST); }
+__attribute__((naked)) int      sys_mutex_create(bool pi)               { (void)pi; SYSCALL_STUB(SYS_MUTEX_CREATE); }
+__attribute__((naked)) int      sys_mutex_lock(uint32_t id)             { (void)id; SYSCALL_STUB(SYS_MUTEX_LOCK); }
+__attribute__((naked)) int      sys_mutex_unlock(uint32_t id)           { (void)id; SYSCALL_STUB(SYS_MUTEX_UNLOCK); }
+__attribute__((naked)) uint32_t sys_cpu_time(void)                      { SYSCALL_STUB(SYS_CPU_TIME); }

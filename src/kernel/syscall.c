@@ -15,9 +15,10 @@
 
 #include "hal/gpio.h"
 #include "hal/timer.h"
-#include "hal/uart.h"
 #include "kernel/console.h"
+#include "kernel/errors.h"
 #include "kernel/sched.h"
+#include "kernel/sync.h"
 #include "kernel/syscall_numbers.h"
 #include "kernel/task.h"
 #include "lib/string.h"
@@ -53,7 +54,6 @@ static bool user_range_ok(const void *ptr, uint32_t len, bool write) {
 // ---------------------------------------------------------------- implementations
 // Each takes up to four arguments (the task's r0-r3) and returns r0.
 // Errors are reported as negative numbers.
-#define E_FAULT ((uint32_t)-14)   // bad pointer (same number as Linux's EFAULT)
 
 static uint32_t do_yield(uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
     (void)a; (void)b; (void)c; (void)d;
@@ -91,14 +91,7 @@ static uint32_t do_write(uint32_t buf, uint32_t len, uint32_t c, uint32_t d) {
     if (!user_range_ok((void *)buf, len, false)) {
         return E_FAULT;
     }
-    const char *s = (const char *)buf;
-    for (uint32_t i = 0; i < len; i++) {
-        if (s[i] == '\n') {
-            uart_putc('\r');
-        }
-        uart_putc(s[i]);
-    }
-    return len;
+    return console_write((const char *)buf, len);   // may block (E_AGAIN)
 }
 
 static uint32_t do_getc(uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
@@ -138,6 +131,51 @@ static uint32_t do_task_info(uint32_t index, uint32_t out, uint32_t c, uint32_t 
     return 0;
 }
 
+static uint32_t do_sem_create(uint32_t initial, uint32_t b, uint32_t c, uint32_t d) {
+    (void)b; (void)c; (void)d;
+    return (uint32_t)sem_create((int32_t)initial);
+}
+
+static uint32_t do_sem_wait(uint32_t id, uint32_t timeout, uint32_t c, uint32_t d) {
+    (void)c; (void)d;
+    struct semaphore *s = sem_get(id);
+    if (!s) return E_PERM;
+    bool may_block = timeout != NO_WAIT;
+    return sem_wait(s, may_block ? timeout : WAIT_FOREVER, may_block);
+}
+
+static uint32_t do_sem_post(uint32_t id, uint32_t b, uint32_t c, uint32_t d) {
+    (void)b; (void)c; (void)d;
+    struct semaphore *s = sem_get(id);
+    if (!s) return E_PERM;
+    sem_post(s);
+    return 0;
+}
+
+static uint32_t do_mutex_create(uint32_t inherit, uint32_t b, uint32_t c, uint32_t d) {
+    (void)b; (void)c; (void)d;
+    return (uint32_t)mutex_create(inherit != 0);
+}
+
+static uint32_t do_mutex_lock(uint32_t id, uint32_t b, uint32_t c, uint32_t d) {
+    (void)b; (void)c; (void)d;
+    struct mutex *m = mutex_get(id);
+    return m ? mutex_lock(m) : (uint32_t)E_PERM;
+}
+
+static uint32_t do_mutex_unlock(uint32_t id, uint32_t b, uint32_t c, uint32_t d) {
+    (void)b; (void)c; (void)d;
+    struct mutex *m = mutex_get(id);
+    return m ? mutex_unlock(m) : (uint32_t)E_PERM;
+}
+
+// CPU time differs from wall-clock time: it only advances while this task
+// is actually running, not while it is preempted or blocked.
+static uint32_t do_cpu_time(uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
+    (void)a; (void)b; (void)c; (void)d;
+    return current_task->run_ticks;
+}
+
 typedef uint32_t (*syscall_fn)(uint32_t, uint32_t, uint32_t, uint32_t);
 
 static const syscall_fn syscall_table[SYS_COUNT] = {
@@ -151,6 +189,13 @@ static const syscall_fn syscall_table[SYS_COUNT] = {
     [SYS_LED]         = do_led,
     [SYS_TASK_INFO]   = do_task_info,
     [SYS_UPTIME_US]   = 0,          // special-cased below: returns 64 bits
+    [SYS_SEM_CREATE]  = do_sem_create,
+    [SYS_SEM_WAIT]    = do_sem_wait,
+    [SYS_SEM_POST]    = do_sem_post,
+    [SYS_MUTEX_CREATE]= do_mutex_create,
+    [SYS_MUTEX_LOCK]  = do_mutex_lock,
+    [SYS_MUTEX_UNLOCK]= do_mutex_unlock,
+    [SYS_CPU_TIME]    = do_cpu_time,
 };
 
 // ---------------------------------------------------------------- dispatch
@@ -160,6 +205,10 @@ void svc_dispatch(uint32_t *frame) {
     // The SVC instruction is 16 bits: 0xDFnn, stored little-endian, so the
     // byte at (return address - 2) is the immediate n.
     uint8_t n = ((const uint8_t *)frame[6])[-2];
+
+    // Remember where this call's frame is: if the call blocks, whoever wakes
+    // us writes the final return value into frame[0].
+    current_task->svc_frame = frame;
 
     if (n == SYS_UPTIME_US) {
         uint64_t us = timer_us();       // 64-bit results come back in r0:r1

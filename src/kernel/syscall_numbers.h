@@ -16,7 +16,14 @@
 #define SYS_LED          7
 #define SYS_TASK_INFO    8
 #define SYS_UPTIME_US    9
+#define SYS_SEM_CREATE   10
+#define SYS_SEM_WAIT     11
+#define SYS_SEM_POST     12
+#define SYS_MUTEX_CREATE 13
+#define SYS_MUTEX_LOCK   14
+#define SYS_MUTEX_UNLOCK 15
+#define SYS_CPU_TIME     16
 
-#define SYS_COUNT        10
+#define SYS_COUNT        17
 
 #endif

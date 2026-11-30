@@ -57,9 +57,15 @@ struct task *task_create(const char *name, task_entry_t entry, void *arg,
 
     strncpy_safe(t->name, name, sizeof t->name);
     t->priority = priority < NUM_PRIORITIES ? priority : PRIO_IDLE;
+    t->base_priority = t->priority;
     t->privileged = (flags & TASK_PRIVILEGED) ? 1 : 0;
     t->run_ticks = 0;
+    t->wait_queue = NULL;
+    t->blocked_on = NULL;
+    t->svc_frame = NULL;
     list_init(&t->node);
+    list_init(&t->sleep_node);
+    list_init(&t->held_mutexes);
 
     uint32_t *sp = t->stack_base + STACK_SIZE / 4;   // one past the top
     *--sp = XPSR_THUMB;                // xpsr

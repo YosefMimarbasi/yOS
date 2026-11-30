@@ -4,5 +4,5 @@
 ? yOS booting
 ? clk_sys: 125000000 Hz
 wait 50
-> hi there
-? hi there
+> hello
+? hello

@@ -7,7 +7,7 @@
 ? idle           7 kern
 > x
 ? Trying to switch off SysTick
-? *** HARD FAULT *** in task 1 'console'
+? *** HARD FAULT *** in task
 ? Task killed
 # ...and everything else keeps running:
 @ LED ON

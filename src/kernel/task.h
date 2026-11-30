@@ -15,23 +15,34 @@ enum task_state {
     TASK_READY,        // runnable, waiting in a ready queue for the CPU
     TASK_RUNNING,      // currently on the CPU (in no queue)
     TASK_SLEEPING,     // in the sleep list until wake_tick
+    TASK_BLOCKED,      // in a wait queue (semaphore, mutex, console output)
     TASK_DEAD,         // finished; slot is reclaimed by the scheduler
 };
+
+struct mutex;
 
 struct task {
     // Saved stack pointer. MUST stay the first member: switch.S finds it at
     // offset 0 of the TCB without knowing anything else about the struct.
     uint32_t *sp;
 
-    struct list_node node;    // links the task into exactly one queue
+    struct list_node node;        // ready queue OR wait queue membership
+    struct list_node sleep_node;  // sleep list membership (sleep or timeout)
     enum task_state state;
     uint8_t id;
-    uint8_t priority;         // 0 = most urgent
-    uint8_t privileged;       // 1 = kernel task, 0 = user task (CONTROL.nPRIV)
+    uint8_t priority;             // effective priority (may be boosted)
+    uint8_t base_priority;        // priority the task was created with
+    uint8_t privileged;           // 1 = kernel task, 0 = user task (CONTROL.nPRIV)
     char name[12];
-    uint32_t *stack_base;     // lowest address of this task's stack
-    uint32_t wake_tick;       // when SLEEPING: the tick to wake up at
-    uint32_t run_ticks;       // CPU time used, in ticks (for statistics)
+    uint32_t *stack_base;         // lowest address of this task's stack
+    uint32_t wake_tick;           // when in the sleep list: the tick to wake at
+    uint32_t run_ticks;           // CPU time used, in ticks (for statistics)
+
+    // Blocking support
+    struct list_node *wait_queue; // the queue we are blocked in, or NULL
+    struct mutex *blocked_on;     // the mutex we are waiting for, or NULL
+    struct list_node held_mutexes;// mutexes we own (for priority inheritance)
+    uint32_t *svc_frame;          // exception frame of our latest system call
 };
 
 #define TASK_USER       0u   // runs unprivileged: must use system calls

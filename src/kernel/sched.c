@@ -1,4 +1,4 @@
-// sched.c - Session 5: a preemptive, fixed-priority real-time scheduler.
+// sched.c - a preemptive, fixed-priority real-time scheduler.
 //
 // Rule: the CPU always runs the highest-priority task that is ready.
 // Tasks of equal priority take turns (round-robin, TIME_SLICE_TICKS each).
@@ -6,7 +6,10 @@
 // Data structures:
 //   ready[p]      one FIFO queue of READY tasks per priority level p
 //   ready_bitmap  bit p set  <=>  ready[p] is non-empty
-//   sleep_list    SLEEPING tasks, sorted by wake_tick (soonest first)
+//   sleep_list    tasks with a wake-up time (sleeping, or blocked with a
+//                 timeout), sorted soonest first, linked through sleep_node
+//   wait queues   owned by semaphores/mutexes (sync.c); BLOCKED tasks sit
+//                 in one, sorted by priority, linked through node
 //   current_task  the RUNNING task; it is in no queue while it runs
 //
 // Every operation is bounded by a constant (NUM_PRIORITIES, MAX_TASKS)
@@ -17,6 +20,7 @@
 #include "arch/cm0.h"
 #include "hal/clocks.h"
 #include "kernel/sched.h"
+#include "kernel/sync.h"
 
 struct task *current_task;
 
@@ -41,12 +45,20 @@ static inline bool time_reached(uint32_t a, uint32_t b) {
 }
 
 // ---------------------------------------------------------------- ready queues
-// All of these must be called with interrupts disabled.
+// All of these must be called with interrupts disabled (or from a handler at
+// kernel priority, which amounts to the same thing).
 
 static void make_ready(struct task *t) {
     t->state = TASK_READY;
     list_push_back(&ready[t->priority], &t->node);
     ready_bitmap |= 1u << t->priority;
+}
+
+static void unready(struct task *t) {
+    list_remove(&t->node);
+    if (list_empty(&ready[t->priority])) {
+        ready_bitmap &= ~(1u << t->priority);
+    }
 }
 
 // Index of the most urgent non-empty ready queue. The M0+ has no "count
@@ -57,16 +69,14 @@ static uint32_t highest_ready_priority(void) {
             return p;
         }
     }
-    return PRIO_IDLE;   // unreachable: the idle task is always ready
+    return NUM_PRIORITIES;   // nothing ready
 }
 
 static struct task *pop_highest(void) {
     uint32_t p = highest_ready_priority();
-    struct list_node *n = list_pop_front(&ready[p]);
-    if (list_empty(&ready[p])) {
-        ready_bitmap &= ~(1u << p);
-    }
-    return container_of(n, struct task, node);
+    struct task *t = container_of(ready[p].next, struct task, node);
+    unready(t);
+    return t;
 }
 
 // Make t ready, and preempt the current task if t is more urgent.
@@ -83,11 +93,108 @@ void sched_add(struct task *t) {
     irq_restore(s);
 }
 
+// ---------------------------------------------------------------- sleep list
+
+static void sleep_list_insert(struct task *t, uint32_t wake_tick) {
+    t->wake_tick = wake_tick;
+    struct list_node *pos;
+    list_for_each(pos, &sleep_list) {
+        struct task *other = container_of(pos, struct task, sleep_node);
+        if (!time_reached(wake_tick, other->wake_tick)) {
+            break;                 // insert before the first later sleeper
+        }
+    }
+    list_insert_before(pos, &t->sleep_node);
+}
+
+// ---------------------------------------------------------------- blocking
+
+// Insert t into a wait queue, keeping it sorted by priority (FIFO among
+// equals), so that the most urgent waiter is always at the front.
+static void wait_queue_insert(struct list_node *queue, struct task *t) {
+    struct list_node *pos;
+    list_for_each(pos, queue) {
+        if (container_of(pos, struct task, node)->priority > t->priority) {
+            break;
+        }
+    }
+    list_insert_before(pos, &t->node);
+    t->wait_queue = queue;
+}
+
+void sched_block(struct list_node *queue, uint32_t timeout_ms) {
+    struct task *t = current_task;
+    t->state = TASK_BLOCKED;
+    wait_queue_insert(queue, t);
+    if (timeout_ms != WAIT_FOREVER) {
+        sleep_list_insert(t, ticks + timeout_ms);
+    }
+    request_switch();
+}
+
+// Take a blocked task out of its wait queue (and the sleep list, if it had
+// a timeout), deliver `result` as the return value of the system call it is
+// blocked in, and make it ready.
+static void unblock(struct task *t, uint32_t result) {
+    list_remove(&t->node);
+    list_remove(&t->sleep_node);
+    t->wait_queue = NULL;
+    if (t->svc_frame) {
+        t->svc_frame[0] = result;   // becomes r0 when the task resumes
+    }
+    wake(t);
+}
+
+struct task *sched_wake_one(struct list_node *queue, uint32_t result) {
+    if (list_empty(queue)) {
+        return NULL;
+    }
+    struct task *t = container_of(queue->next, struct task, node);
+    unblock(t, result);
+    return t;
+}
+
+void sched_wake_all(struct list_node *queue, uint32_t result) {
+    while (sched_wake_one(queue, result)) {
+    }
+}
+
+// Change a task's effective priority, wherever it currently is.
+void sched_set_priority(struct task *t, uint8_t prio) {
+    if (t->priority == prio) {
+        return;
+    }
+    switch (t->state) {
+    case TASK_READY:
+        unready(t);
+        t->priority = prio;
+        wake(t);                     // re-queue at the new level
+        break;
+    case TASK_BLOCKED: {
+        struct list_node *q = t->wait_queue;
+        list_remove(&t->node);
+        t->priority = prio;
+        wait_queue_insert(q, t);     // re-sort within its wait queue
+        break;
+    }
+    case TASK_RUNNING:
+        t->priority = prio;
+        if (highest_ready_priority() < prio) {
+            request_switch();        // lowered below someone who is waiting
+        }
+        break;
+    default:
+        t->priority = prio;
+        break;
+    }
+}
+
 // ---------------------------------------------------------------- switching
 
 // Remove a dead task from the system and free its table slot.
 static void reap(struct task *dead) {
     list_remove(&dead->node);
+    list_remove(&dead->sleep_node);
     dead->state = TASK_UNUSED;
 }
 
@@ -101,7 +208,7 @@ struct task *sched_switch(void) {
     } else if (prev->state == TASK_DEAD) {
         reap(prev);                // safe: we are on the main stack now
     }
-    // (A SLEEPING task is already in the sleep list.)
+    // (SLEEPING and BLOCKED tasks are already in their lists.)
 
     struct task *next = pop_highest();
     next->state = TASK_RUNNING;
@@ -127,15 +234,19 @@ void systick_handler(void) {
         idle_ticks++;
     }
 
-    // Wake every sleeper whose time has come. The list is sorted, so we only
+    // Wake every task whose time has come. The list is sorted, so we only
     // ever look at its head.
     while (!list_empty(&sleep_list)) {
-        struct task *t = container_of(sleep_list.next, struct task, node);
+        struct task *t = container_of(sleep_list.next, struct task, sleep_node);
         if (!time_reached(ticks, t->wake_tick)) {
             break;
         }
-        list_remove(&t->node);
-        wake(t);
+        list_remove(&t->sleep_node);
+        if (t->state == TASK_BLOCKED) {
+            unblock(t, (uint32_t)E_TIMEDOUT);   // waited too long
+        } else {
+            wake(t);
+        }
     }
 
     // Time slicing: only matters if another task of the same priority is
@@ -160,22 +271,10 @@ void sched_sleep(uint32_t ms) {
         return;
     }
     uint32_t s = irq_save();
-    struct task *t = current_task;
-    t->wake_tick = ticks + ms;
-    t->state = TASK_SLEEPING;
-
-    // Keep the sleep list sorted: insert before the first later sleeper.
-    struct list_node *pos;
-    list_for_each(pos, &sleep_list) {
-        struct task *other = container_of(pos, struct task, node);
-        if (!time_reached(t->wake_tick, other->wake_tick)) {
-            break;
-        }
-    }
-    list_insert_before(pos, &t->node);
-
+    current_task->state = TASK_SLEEPING;
+    sleep_list_insert(current_task, ticks + ms);
     request_switch();
-    irq_restore(s);   // PendSV is taken right here; we resume after waking
+    irq_restore(s);
 }
 
 bool sched_sleep_until(uint32_t *last_wake, uint32_t period) {
@@ -193,6 +292,7 @@ bool sched_sleep_until(uint32_t *last_wake, uint32_t period) {
 // task is reaped by sched_switch() once we are off its stack.
 void sched_kill_current(void) {
     uint32_t s = irq_save();
+    sync_release_all(current_task);   // don't leave mutexes locked forever
     current_task->state = TASK_DEAD;
     request_switch();
     irq_restore(s);
@@ -234,12 +334,15 @@ void sched_start(void) {
     task_create("idle", idle_task, NULL, PRIO_IDLE, TASK_PRIVILEGED);
 
     irq_disable();
-    // SysTick and SVC share a priority level; PendSV is the lowest of all so
-    // a context switch never interrupts another handler.
+    // SysTick, SVC and device interrupts share one priority level, so kernel
+    // code never interrupts kernel code. PendSV is the lowest of all so a
+    // context switch never interrupts another handler.
     set_system_priorities(PRIO_LOW, PRIO_LOWEST, PRIO_LOW);
     systick_start(CLK_SYS_HZ / TICK_HZ);
 
     list_init(&boot_task.node);
+    list_init(&boot_task.sleep_node);
+    list_init(&boot_task.held_mutexes);
     current_task = &boot_task;
     sched_launch(boot_stack + 32);   // never returns
 }

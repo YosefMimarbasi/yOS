@@ -1,0 +1,14 @@
+# Session 7: semaphores and mutexes.
+# Priority inversion: without inheritance H waits for L (50 ms of work)
+# AND for the unrelated M (100 ms): 10 + 100 + 30 = 140 ms. With
+# inheritance L is boosted above M and H waits only for L: 40 ms.
+? Starting the scheduler.
+# (wait for the busy counter tasks to finish first: they would starve L)
+wait 700
+> i
+? inheritance OFF: H waited 140 ms
+? inheritance ON : H waited 40 ms
+# The console task blocks on the RX semaphore while idle:
+> s
+? console        3 user  running
+? inv-H          2 user  blocked
