@@ -21,6 +21,7 @@
 #include "hal/clocks.h"
 #include "kernel/sched.h"
 #include "kernel/sync.h"
+#include "vm/vm.h"
 
 struct task *current_task;
 
@@ -293,6 +294,7 @@ bool sched_sleep_until(uint32_t *last_wake, uint32_t period) {
 void sched_kill_current(void) {
     uint32_t s = irq_save();
     sync_release_all(current_task);   // don't leave mutexes locked forever
+    vm_release(current_task);         // return its page frames
     current_task->state = TASK_DEAD;
     request_switch();
     irq_restore(s);
@@ -308,6 +310,7 @@ void sched_kill(struct task *t) {
     }
     uint32_t s = irq_save();
     sync_release_all(t);
+    vm_release(t);
     struct mutex *waiting_for = t->blocked_on;
     if (t->state == TASK_READY) {
         unready(t);

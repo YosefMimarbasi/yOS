@@ -13,6 +13,7 @@
 #include "kernel/task.h"
 #include "lib/kprintf.h"
 #include "shell/shell.h"
+#include "vm/vm.h"
 
 int main(void) {
     clocks_init();          // 125 MHz from the crystal; must come first
@@ -26,6 +27,7 @@ int main(void) {
     kprintf("  clk_sys: %lu Hz\n", (uint32_t)CLK_SYS_HZ);
 
     sched_init();
+    vm_init();
     console_init();
     task_create("shell", shell_task, 0, 3, TASK_USER);
     task_create("blink", app_find("blink")->entry, 0, 4, TASK_USER);   // heartbeat LED

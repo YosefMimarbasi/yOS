@@ -27,7 +27,14 @@
 #define SYS_KILL         18
 #define SYS_SEM_DESTROY  19
 #define SYS_MUTEX_DESTROY 20
+#define SYS_VM_ALLOC     21
+#define SYS_VM_READ      22
+#define SYS_VM_WRITE     23
+#define SYS_VM_PROTECT   24
+#define SYS_VM_STAT      25
+#define SYS_VM_PTE       26
+#define SYS_SELF         27
 
-#define SYS_COUNT        21
+#define SYS_COUNT        28
 
 #endif

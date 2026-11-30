@@ -111,6 +111,18 @@ static void cmd_inversion(int argc, char **argv) {
     inversion_demo();
 }
 
+static void cmd_vm(int argc, char **argv) {
+    uint32_t id;
+    if (argc == 1) {
+        vm_print_stats();
+        vm_print_frames();
+    } else if (argc == 2 && parse_uint(argv[1], &id) == 0) {
+        vm_print_page_table(id);
+    } else {
+        uprintf("usage: vm [task id]\n");
+    }
+}
+
 static void cmd_clear(int argc, char **argv) {
     (void)argc; (void)argv;
     uprintf("\x1b[2J\x1b[H");   // ANSI: clear screen, cursor to top-left
@@ -125,6 +137,7 @@ const struct command command_table[] = {
     {"run",       "run <app> [arg] [prio]", "start a program as a new task",      cmd_run},
     {"kill",      "kill <id>",              "stop a task",                        cmd_kill},
     {"inversion", "inversion",              "priority inversion experiment",      cmd_inversion},
+    {"vm",        "vm [id]",                "memory stats, or a task's page table", cmd_vm},
     {"clear",     "clear",                  "clear the screen",                   cmd_clear},
 };
 const uint32_t command_count = sizeof command_table / sizeof command_table[0];

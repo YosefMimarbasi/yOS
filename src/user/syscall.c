@@ -39,3 +39,10 @@ __attribute__((naked)) int      sys_spawn(const char *n, void (*e)(void *), void
     (void)n; (void)e; (void)a; (void)p; SYSCALL_STUB(SYS_SPAWN);
 }
 __attribute__((naked)) int      sys_kill(uint32_t id)                   { (void)id; SYSCALL_STUB(SYS_KILL); }
+__attribute__((naked)) int      sys_self(void)                          { SYSCALL_STUB(SYS_SELF); }
+__attribute__((naked)) int      sys_vm_alloc(uint32_t n, uint32_t f)    { (void)n; (void)f; SYSCALL_STUB(SYS_VM_ALLOC); }
+__attribute__((naked)) int      sys_vm_read(uint32_t v, void *b, uint32_t n) { (void)v; (void)b; (void)n; SYSCALL_STUB(SYS_VM_READ); }
+__attribute__((naked)) int      sys_vm_write(uint32_t v, const void *b, uint32_t n) { (void)v; (void)b; (void)n; SYSCALL_STUB(SYS_VM_WRITE); }
+__attribute__((naked)) int      sys_vm_protect(uint32_t v, uint32_t n, uint32_t f) { (void)v; (void)n; (void)f; SYSCALL_STUB(SYS_VM_PROTECT); }
+__attribute__((naked)) int      sys_vm_stat(struct vm_stats *o)         { (void)o; SYSCALL_STUB(SYS_VM_STAT); }
+__attribute__((naked)) uint32_t sys_vm_pte(uint32_t t, uint32_t v)      { (void)t; (void)v; SYSCALL_STUB(SYS_VM_PTE); }

@@ -1,0 +1,26 @@
+# Session 9: software virtual memory with demand paging.
+? yOS>
+# Allocating costs no frames; each page faults in on first touch, once.
+> run vmdemo
+? allocated 8 pages at virtual 0x0400
+? wrote one word per page: 8 page faults
+? read them back: 8/8 correct, 0 more page faults
+? 0x0400  PRDW-  frame 0
+wait 50
+# The frames come back when the task exits.
+> vm
+? frames: 0 of 16 in use
+? (16 frames free)
+# Without swap, physical memory runs out after 16 pages.
+> run vmdemo 20
+? writing page 16 failed: -12 (out of physical frames)
+# Bad accesses are caught by the software MMU and kill only that task.
+> run vmsegv
+? SEGMENTATION FAULT in task
+? access to unmapped page at virtual address 0x0000
+> run vmro
+? reading it works: "hello"
+? SEGMENTATION FAULT in task
+? write to read-only page at virtual address 0x0400
+> echo still alive
+? still alive

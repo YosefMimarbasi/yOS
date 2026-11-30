@@ -237,6 +237,53 @@ static uint32_t do_kill(uint32_t id, uint32_t b, uint32_t c, uint32_t d) {
     return 0;
 }
 
+static uint32_t do_self(uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
+    (void)a; (void)b; (void)c; (void)d;
+    return current_task->id;
+}
+
+// ---- virtual memory (the real work is in vm/vm.c)
+
+static uint32_t do_vm_alloc(uint32_t bytes, uint32_t flags, uint32_t c, uint32_t d) {
+    (void)c; (void)d;
+    return vm_alloc(bytes, flags);
+}
+
+static uint32_t do_vm_read(uint32_t vaddr, uint32_t buf, uint32_t len, uint32_t d) {
+    (void)d;
+    if (!user_range_ok((void *)buf, len, true)) {    // we will write into buf
+        return (uint32_t)E_FAULT;
+    }
+    return vm_copy(vaddr, (uint8_t *)buf, len, false);
+}
+
+static uint32_t do_vm_write(uint32_t vaddr, uint32_t buf, uint32_t len, uint32_t d) {
+    (void)d;
+    if (!user_range_ok((void *)buf, len, false)) {   // we will read from buf
+        return (uint32_t)E_FAULT;
+    }
+    return vm_copy(vaddr, (uint8_t *)buf, len, true);
+}
+
+static uint32_t do_vm_protect(uint32_t vaddr, uint32_t len, uint32_t flags, uint32_t d) {
+    (void)d;
+    return vm_protect(vaddr, len, flags);
+}
+
+static uint32_t do_vm_stat(uint32_t out, uint32_t b, uint32_t c, uint32_t d) {
+    (void)b; (void)c; (void)d;
+    if (!user_range_ok((void *)out, sizeof(struct vm_stats), true)) {
+        return (uint32_t)E_FAULT;
+    }
+    vm_get_stats((struct vm_stats *)out);
+    return 0;
+}
+
+static uint32_t do_vm_pte(uint32_t task_id, uint32_t vpn, uint32_t c, uint32_t d) {
+    (void)c; (void)d;
+    return vm_pte(task_id, vpn);
+}
+
 typedef uint32_t (*syscall_fn)(uint32_t, uint32_t, uint32_t, uint32_t);
 
 static const syscall_fn syscall_table[SYS_COUNT] = {
@@ -261,6 +308,13 @@ static const syscall_fn syscall_table[SYS_COUNT] = {
     [SYS_KILL]        = do_kill,
     [SYS_SEM_DESTROY] = do_sem_destroy,
     [SYS_MUTEX_DESTROY] = do_mutex_destroy,
+    [SYS_VM_ALLOC]    = do_vm_alloc,
+    [SYS_VM_READ]     = do_vm_read,
+    [SYS_VM_WRITE]    = do_vm_write,
+    [SYS_VM_PROTECT]  = do_vm_protect,
+    [SYS_VM_STAT]     = do_vm_stat,
+    [SYS_VM_PTE]      = do_vm_pte,
+    [SYS_SELF]        = do_self,
 };
 
 // ---------------------------------------------------------------- dispatch

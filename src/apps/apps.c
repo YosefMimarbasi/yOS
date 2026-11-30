@@ -95,6 +95,9 @@ const struct app app_table[] = {
     {"crash",   app_crash,   4, "undefined instruction -> HardFault"},
     {"badptr",  app_badptr,  4, "privileged register access -> HardFault"},
     {"badsys",  app_badsys,  4, "pass a kernel pointer to a system call"},
+    {"vmdemo",  app_vmdemo,  5, "touch [arg] virtual pages (default 8)"},
+    {"vmsegv",  app_vmsegv,  5, "read an unmapped virtual address"},
+    {"vmro",    app_vmro,    5, "write to a read-only page"},
 };
 const uint32_t app_count = sizeof app_table / sizeof app_table[0];
 

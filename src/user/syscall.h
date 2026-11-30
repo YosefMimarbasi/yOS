@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #include "kernel/errors.h"
+#include "vm/vm.h"
 
 // Snapshot of one task, copied out by sys_task_info().
 struct task_info {
@@ -53,5 +54,15 @@ int      sys_mutex_destroy(uint32_t id);
 // Start a new (unprivileged) task running entry(arg). Returns its id.
 int      sys_spawn(const char *name, void (*entry)(void *), void *arg, uint32_t priority);
 int      sys_kill(uint32_t id);
+int      sys_self(void);             // the calling task's id
+
+// Virtual memory (see vm/vm.h). Virtual addresses live in the calling
+// task's own 64 KB address space; they are NOT ordinary pointers.
+int      sys_vm_alloc(uint32_t bytes, uint32_t flags);              // vaddr or error
+int      sys_vm_read(uint32_t vaddr, void *buf, uint32_t len);      // bytes or error
+int      sys_vm_write(uint32_t vaddr, const void *buf, uint32_t len);
+int      sys_vm_protect(uint32_t vaddr, uint32_t len, uint32_t flags);
+int      sys_vm_stat(struct vm_stats *out);
+uint32_t sys_vm_pte(uint32_t task_id, uint32_t vpn);               // raw PTE
 
 #endif
