@@ -32,6 +32,15 @@ void uart_putc(char c) {
     MMIO32(UART_DR) = (uint8_t)c;
 }
 
+void uart_enable_rx_irq(void) {
+    // Interrupt when the RX FIFO is 1/8 full (4 bytes)...
+    MMIO32(UART_IFLS) = 0;
+    // ...or when at least one byte has sat there for 32 bit-times with the
+    // line idle (the "receive timeout"). A single keypress never fills the
+    // FIFO to 4, so without RT you would not see it until 3 more arrived.
+    MMIO32(UART_IMSC) = UART_INT_RX | UART_INT_RT;
+}
+
 bool uart_rx_ready(void) {
     return !(MMIO32(UART_FR) & UART_FR_RXFE);
 }

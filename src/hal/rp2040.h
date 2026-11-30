@@ -141,6 +141,13 @@ static inline void reset_blocks(uint32_t mask) {
 #define UART_FBRD          (UART0_BASE + 0x28)  // fractional baud divisor (/64)
 #define UART_LCR_H         (UART0_BASE + 0x2c)  // line control
 #define UART_CR            (UART0_BASE + 0x30)  // control
+#define UART_IFLS          (UART0_BASE + 0x34)  // FIFO level that triggers an IRQ
+#define UART_IMSC          (UART0_BASE + 0x38)  // interrupt mask (1 = enabled)
+#define UART_MIS           (UART0_BASE + 0x40)  // masked interrupt status
+#define UART_ICR           (UART0_BASE + 0x44)  // interrupt clear
+#define UART_INT_RX        (1u << 4)   // RX FIFO reached its trigger level
+#define UART_INT_TX        (1u << 5)   // TX FIFO drained to its trigger level
+#define UART_INT_RT        (1u << 6)   // receive timeout: data waiting, line idle
 #define UART_FR_RXFE       (1u << 4)   // receive FIFO empty
 #define UART_FR_TXFF       (1u << 5)   // transmit FIFO full
 #define UART_LCR_H_FEN     (1u << 4)   // enable the 32-byte FIFOs

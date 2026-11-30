@@ -11,5 +11,6 @@ void uart_init(uint32_t baud);
 void uart_putc(char c);           // waits while the TX FIFO is full
 int  uart_getc_nonblock(void);    // returns -1 if nothing has arrived
 bool uart_rx_ready(void);
+void uart_enable_rx_irq(void);    // the ISR itself lives in kernel/console.c
 
 #endif
