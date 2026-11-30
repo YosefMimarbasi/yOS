@@ -61,27 +61,26 @@ pendsv_handler:
     bx    lr                   // exception return: hardware pops r0-r3, r12,
                                // lr, pc, xpsr from the new PSP -> new task runs
 
-    .section .text.start_first_task, "ax"
-    .global start_first_task
-    .type start_first_task, %function
+    .section .text.sched_launch, "ax"
+    .global sched_launch
+    .type sched_launch, %function
     .thumb_func
-// void start_first_task(uint32_t *sp)
-// Begin running the first task. There is no exception to return from yet, so
-// we unpack the task's fake exception frame (built by task_create) by hand.
-start_first_task:
-    ldr   r1, =__stack_top
-    msr   msp, r1              // reset MSP: the boot stack becomes the
-                               // exception/kernel stack from now on
-    adds  r0, #32              // skip r4-r11 (initial values don't matter)
-    msr   psp, r0
-    movs  r1, #2
-    msr   control, r1          // CONTROL.SPSEL = 1: thread mode uses PSP
+// void sched_launch(uint32_t *boot_psp)
+// Start multitasking by making the boot code look like a task and asking
+// for a context switch. From then on, every switch goes through PendSV.
+sched_launch:
+    msr   psp, r0              // a small throwaway stack for the boot code
+    movs  r0, #2
+    msr   control, r0          // CONTROL.SPSEL = 1: thread mode uses PSP
     isb                        // required after writing CONTROL
-    pop   {r0-r5}              // r0-r3, then r4 <- r12 slot, r5 <- lr slot
-    mov   lr, r5               // lr = task_exit
-    pop   {r3}                 // r3 = pc slot = entry function
-    pop   {r2}                 // discard xpsr slot; PSP is now the stack top
-    movs  r2, #1
-    orrs  r3, r2               // BX needs bit 0 set to stay in Thumb state
-    cpsie i                    // interrupts were masked by sched_start()
-    bx    r3                   // jump to entry(arg), r0 = arg
+    ldr   r0, =__stack_top
+    msr   msp, r0              // reset MSP: main()'s old frames are abandoned
+                               // and the whole boot stack becomes the
+                               // exception (kernel) stack
+    ldr   r0, =0xe000ed04      // SCB_ICSR
+    ldr   r1, =0x10000000      // PENDSVSET
+    str   r1, [r0]
+    cpsie i                    // PendSV is taken immediately. It saves these
+1:  b     1b                   // registers onto the boot stack and switches to
+                               // the highest-priority task. We never get here
+                               // again.

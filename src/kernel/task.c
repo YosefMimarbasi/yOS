@@ -12,14 +12,16 @@
 //                                              exception entry
 //          (top of stack)
 //
-// r0 = arg (first C argument), pc = entry (bit 0 cleared), lr = task_exit
-// (so returning from entry exits the task), xpsr = 0x01000000 (Thumb bit).
+// r0 = arg (first C argument), pc = entry (bit 0 cleared), lr =
+// task_exit_trampoline (so returning from entry exits the task),
+// xpsr = 0x01000000 (Thumb bit).
 #include <stddef.h>
 
 #include "arch/cm0.h"
 #include "kernel/sched.h"
 #include "kernel/task.h"
 #include "lib/string.h"
+#include "user/syscall.h"
 
 struct task task_table[MAX_TASKS];
 
@@ -29,7 +31,14 @@ static uint32_t task_stacks[MAX_TASKS][STACK_SIZE / 4] __attribute__((aligned(8)
 
 #define XPSR_THUMB (1u << 24)
 
-struct task *task_create(const char *name, task_entry_t entry, void *arg, uint8_t priority) {
+// A task's entry function "returns" here. It runs in the task's own (possibly
+// unprivileged) mode, so it must exit through a system call.
+static void task_exit_trampoline(void) {
+    sys_exit();
+}
+
+struct task *task_create(const char *name, task_entry_t entry, void *arg,
+                         uint8_t priority, uint32_t flags) {
     uint32_t saved = irq_save();   // the task table is shared with the scheduler
 
     struct task *t = NULL;
@@ -48,6 +57,7 @@ struct task *task_create(const char *name, task_entry_t entry, void *arg, uint8_
 
     strncpy_safe(t->name, name, sizeof t->name);
     t->priority = priority < NUM_PRIORITIES ? priority : PRIO_IDLE;
+    t->privileged = (flags & TASK_PRIVILEGED) ? 1 : 0;
     t->run_ticks = 0;
     list_init(&t->node);
 
@@ -58,7 +68,7 @@ struct task *task_create(const char *name, task_entry_t entry, void *arg, uint8_
     // of the instruction, with bit 0 clear. Real hardware misbehaves if it
     // isn't (the emulator happens not to care).
     *--sp = (uint32_t)entry & ~1u;
-    *--sp = (uint32_t)task_exit;       // lr: where entry() returns to
+    *--sp = (uint32_t)task_exit_trampoline;  // lr: where entry() returns to
     *--sp = 0;                         // r12
     *--sp = 0;                         // r3
     *--sp = 0;                         // r2
@@ -72,8 +82,4 @@ struct task *task_create(const char *name, task_entry_t entry, void *arg, uint8_
     sched_add(t);
     irq_restore(saved);
     return t;
-}
-
-void task_exit(void) {
-    sched_exit_current();   // never returns
 }

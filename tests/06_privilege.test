@@ -1,0 +1,14 @@
+# Session 6: user tasks run unprivileged. Touching a system register from
+# user mode must fault, and the kernel must kill only the offending task.
+? Starting the scheduler.
+> s
+? MODE  STATE
+? console        3 user
+? idle           7 kern
+> x
+? Trying to switch off SysTick
+? *** HARD FAULT *** in task 1 'console'
+? Task killed
+# ...and everything else keeps running:
+@ LED ON
+~ [rt] 100 periods

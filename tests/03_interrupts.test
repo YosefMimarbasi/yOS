@@ -11,4 +11,4 @@ wait 1200
 > f
 ? *** HARD FAULT ***
 ? pc  =
-? System halted
+? Task killed

@@ -28,7 +28,7 @@ static volatile uint32_t ticks;
 static uint32_t slice_left = TIME_SLICE_TICKS;
 static uint32_t idle_ticks;
 
-__attribute__((noreturn)) void start_first_task(uint32_t *sp);   // switch.S
+__attribute__((noreturn)) void sched_launch(uint32_t *boot_psp);   // switch.S
 
 static inline void request_switch(void) {
     MMIO32(SCB_ICSR) = SCB_ICSR_PENDSVSET;   // PendSV runs when nothing more urgent is
@@ -107,6 +107,12 @@ struct task *sched_switch(void) {
     next->state = TASK_RUNNING;
     current_task = next;
     slice_left = TIME_SLICE_TICKS;
+
+    // Privilege is per task: CONTROL.nPRIV (bit 0) = 1 makes thread mode
+    // unprivileged. We are in handler mode (always privileged), so this only
+    // takes effect when the exception returns into the new task.
+    uint32_t control = next->privileged ? 0u : 1u;
+    __asm volatile("msr control, %0" :: "r"(control) : "memory");
     return next;
 }
 
@@ -182,13 +188,14 @@ bool sched_sleep_until(uint32_t *last_wake, uint32_t period) {
     return true;
 }
 
-void sched_exit_current(void) {
-    irq_disable();
+// Mark the running task dead. Called from handler mode (a system call or the
+// fault handler): the switch happens when that handler returns, and the dead
+// task is reaped by sched_switch() once we are off its stack.
+void sched_kill_current(void) {
+    uint32_t s = irq_save();
     current_task->state = TASK_DEAD;
     request_switch();
-    irq_enable();                 // PendSV is taken here and never comes back
-    for (;;) {
-    }
+    irq_restore(s);
 }
 
 uint32_t sched_ticks(void) {
@@ -217,8 +224,14 @@ void sched_init(void) {
     list_init(&sleep_list);
 }
 
+// A stand-in "task" for the boot code, so that the very first context
+// switch can go through the normal PendSV path: PendSV saves the boot code's
+// registers onto boot_stack (never to be resumed) and reaps it as dead.
+static struct task boot_task = {.state = TASK_DEAD, .privileged = 1};
+static uint32_t boot_stack[32] __attribute__((aligned(8)));
+
 void sched_start(void) {
-    task_create("idle", idle_task, NULL, PRIO_IDLE);
+    task_create("idle", idle_task, NULL, PRIO_IDLE, TASK_PRIVILEGED);
 
     irq_disable();
     // SysTick and SVC share a priority level; PendSV is the lowest of all so
@@ -226,7 +239,7 @@ void sched_start(void) {
     set_system_priorities(PRIO_LOW, PRIO_LOWEST, PRIO_LOW);
     systick_start(CLK_SYS_HZ / TICK_HZ);
 
-    current_task = pop_highest();
-    current_task->state = TASK_RUNNING;
-    start_first_task(current_task->sp);   // never returns
+    list_init(&boot_task.node);
+    current_task = &boot_task;
+    sched_launch(boot_stack + 32);   // never returns
 }

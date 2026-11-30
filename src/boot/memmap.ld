@@ -47,6 +47,7 @@ SECTIONS
         __data_end = .;
     } > RAM AT > FLASH
     __data_load = LOADADDR(.data);
+    __flash_end = __data_load + SIZEOF(.data);   /* end of everything in flash */
 
     /* Zero-initialised globals ("int y;"). Nothing to store in flash: the
      * reset handler simply zeroes this range. */

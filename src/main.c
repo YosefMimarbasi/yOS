@@ -1,14 +1,14 @@
-// main.c - Session 5: priorities, sleeping, and a periodic real-time task.
+// main.c - Session 6: user tasks, privilege, and system calls.
 //
-//   prio 1  rt       wakes every 10 ms and measures how late it woke (jitter)
-//   prio 3  console  keyboard handling; sleeps between polls
-//   prio 4  blink    sleeps 500 ms between LED toggles (no more busy-waiting)
-//   prio 5  count-A, count-B   equal priority: they share the CPU round-robin
-//   prio 6  hog      never sleeps; runs only when everything above is idle
-//   prio 7  idle     runs WFI when there is nothing at all to do
+// Every task below runs UNPRIVILEGED. It cannot mask interrupts, touch the
+// SysTick/NVIC/SCB registers, or call kernel functions directly; it asks the
+// kernel through system calls (user/syscall.h). If it misbehaves, the CPU
+// faults and the kernel kills just that task.
+//
+// Keys: u = uptime, s = task list, f = crash (undefined instruction),
+//       x = try to stop SysTick from user mode (privilege violation).
 #include <stdint.h>
 
-#include "arch/cm0.h"
 #include "hal/clocks.h"
 #include "hal/gpio.h"
 #include "hal/rp2040.h"
@@ -18,17 +18,10 @@
 #include "kernel/sched.h"
 #include "kernel/task.h"
 #include "lib/kprintf.h"
+#include "user/syscall.h"
+#include "user/ulib.h"
 
-// Tasks share the UART. Until we have proper locks (session 7), mask
-// interrupts while printing a line so it isn't interleaved with another.
-#define LOCKED_PRINTF(...)                 \
-    do {                                   \
-        uint32_t s_ = irq_save();          \
-        kprintf(__VA_ARGS__);              \
-        irq_restore(s_);                   \
-    } while (0)
-
-static const char *state_name(enum task_state s) {
+static const char *state_name(uint8_t s) {
     switch (s) {
     case TASK_READY:    return "ready";
     case TASK_RUNNING:  return "running";
@@ -37,39 +30,40 @@ static const char *state_name(enum task_state s) {
     }
 }
 
-static void print_stats(void) {
-    uint32_t now = sched_ticks();
-    LOCKED_PRINTF("\nID NAME        PRIO STATE     CPU%%\n");
+static void print_tasks(void) {
+    uint32_t now = sys_ticks();
+    uprintf("\nID NAME        PRIO MODE  STATE     CPU%%\n");
     for (uint32_t i = 0; i < MAX_TASKS; i++) {
-        struct task *t = &task_table[i];
-        if (t->state == TASK_UNUSED || t->state == TASK_DEAD) continue;
-        LOCKED_PRINTF("%2u %-11s %4u %-9s %3lu\n", t->id, t->name, t->priority,
-                      state_name(t->state), now ? t->run_ticks * 100 / now : 0);
+        struct task_info ti;
+        if (sys_task_info(i, &ti) != 0) continue;
+        uprintf("%2u %-11s %4u %-5s %-9s %3lu\n", ti.id, ti.name, ti.priority,
+                ti.privileged ? "kern" : "user", state_name(ti.state),
+                now ? ti.run_ticks * 100 / now : 0);
     }
 }
 
 static void console_task(void *arg) {
     (void)arg;
-    LOCKED_PRINTF("Keys: u = uptime, s = task stats, f = crash, anything else is echoed.\n");
+    uprintf("Keys: u = uptime, s = tasks, f = crash, x = privilege violation\n");
     for (;;) {
-        int c = console_getc_nonblock();
+        int c = sys_getc();
         if (c < 0) {
-            // A yield would not help here: we are the only task at our
-            // priority, so we would just be picked again and starve every
-            // lower-priority task. Sleep instead. (Session 7 replaces this
-            // polling with blocking on a semaphore.)
-            sched_sleep(10);
+            sys_sleep(10);
         } else if (c == 'u') {
-            LOCKED_PRINTF("\nuptime: %lu ms (SysTick)\n", sched_ticks());
+            uprintf("\nuptime: %lu ms (SysTick)\n", sys_ticks());
         } else if (c == 's') {
-            print_stats();
+            print_tasks();
         } else if (c == 'f') {
-            LOCKED_PRINTF("Executing an undefined instruction...\n");
+            uprintf("Executing an undefined instruction...\n");
             __asm volatile("udf #0");
+        } else if (c == 'x') {
+            uprintf("Trying to switch off SysTick from user mode...\n");
+            *(volatile uint32_t *)0xe000e010u = 0;   // SYST_CSR: privileged only
+            uprintf("...it worked?! (this line should never print)\n");
         } else if (c == '\r') {
-            LOCKED_PRINTF("\n");
+            uprintf("\n");
         } else {
-            LOCKED_PRINTF("%c", c);
+            uprintf("%c", c);
         }
     }
 }
@@ -77,49 +71,41 @@ static void console_task(void *arg) {
 static void blink_task(void *arg) {
     (void)arg;
     for (;;) {
-        gpio_toggle(LED_PIN);
-        sched_sleep(500);
+        sys_led(LED_TOGGLE);
+        sys_sleep(500);
     }
 }
 
 static void counter_task(void *arg) {
     const char *label = arg;
     for (uint32_t n = 1; n <= 5; n++) {
-        LOCKED_PRINTF("[%s] %lu  (t=%lu ms)\n", label, n, sched_ticks());
-        timer_delay_us(100000);   // busy for 100 ms: round-robin with its twin
+        uprintf("[%s] %lu  (t=%lu ms)\n", label, n, sys_ticks());
+        uint64_t until = sys_uptime_us() + 100000;
+        while (sys_uptime_us() < until) {
+            // busy for 100 ms: round-robin with its twin
+        }
     }
-    LOCKED_PRINTF("[%s] done\n", label);
+    uprintf("[%s] done\n", label);
 }
 
-// A periodic task: every 10 ms, check how far the actual wake-up time is
-// from the ideal one. Even with the CPU 100% busy with lower-priority work,
-// this stays small, because the scheduler preempts them the moment rt wakes.
 static void rt_task(void *arg) {
     (void)arg;
     const uint32_t period_ms = 10;
-    uint32_t last_wake = sched_ticks();
-    uint64_t start_us = timer_us();
+    uint32_t last_wake = sys_ticks();
+    uint64_t start_us = sys_uptime_us();
     uint32_t worst_us = 0, overruns = 0;
 
     for (uint32_t n = 1; n <= 300; n++) {
-        if (!sched_sleep_until(&last_wake, period_ms)) {
+        if (!sys_sleep_until(&last_wake, period_ms)) {
             overruns++;
         }
-        int64_t late = (int64_t)(timer_us() - start_us) - (int64_t)n * period_ms * 1000;
+        int64_t late = (int64_t)(sys_uptime_us() - start_us) - (int64_t)n * period_ms * 1000;
         if (late > (int64_t)worst_us) {
             worst_us = (uint32_t)late;
         }
         if (n % 100 == 0) {
-            LOCKED_PRINTF("[rt] %lu periods, worst jitter %lu us, overruns %lu\n",
-                          n, worst_us, overruns);
+            uprintf("[rt] %lu periods, worst jitter %lu us, overruns %lu\n", n, worst_us, overruns);
         }
-    }
-}
-
-static void hog_task(void *arg) {
-    (void)arg;
-    for (;;) {
-        // Pure computation, never blocks.
     }
 }
 
@@ -136,12 +122,11 @@ int main(void) {
     console_init();
 
     sched_init();
-    task_create("rt", rt_task, 0, 1);
-    task_create("console", console_task, 0, 3);
-    task_create("blink", blink_task, 0, 4);
-    task_create("count-A", counter_task, "A", 5);
-    task_create("count-B", counter_task, "B", 5);
-    task_create("hog", hog_task, 0, 6);
+    task_create("rt", rt_task, 0, 1, TASK_USER);
+    task_create("console", console_task, 0, 3, TASK_USER);
+    task_create("blink", blink_task, 0, 4, TASK_USER);
+    task_create("count-A", counter_task, "A", 5, TASK_USER);
+    task_create("count-B", counter_task, "B", 5, TASK_USER);
     kprintf("Starting the scheduler.\n");
     sched_start();   // never returns
 }

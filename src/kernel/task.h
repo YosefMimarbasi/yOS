@@ -27,18 +27,20 @@ struct task {
     enum task_state state;
     uint8_t id;
     uint8_t priority;         // 0 = most urgent
+    uint8_t privileged;       // 1 = kernel task, 0 = user task (CONTROL.nPRIV)
     char name[12];
     uint32_t *stack_base;     // lowest address of this task's stack
     uint32_t wake_tick;       // when SLEEPING: the tick to wake up at
     uint32_t run_ticks;       // CPU time used, in ticks (for statistics)
 };
 
+#define TASK_USER       0u   // runs unprivileged: must use system calls
+#define TASK_PRIVILEGED 1u   // runs privileged: kernel-internal tasks only
+
 // Create a task that will run entry(arg) at the given priority.
 // Returns NULL if the table is full.
-struct task *task_create(const char *name, task_entry_t entry, void *arg, uint8_t priority);
-
-// Called automatically when a task's entry function returns.
-void task_exit(void);
+struct task *task_create(const char *name, task_entry_t entry, void *arg,
+                         uint8_t priority, uint32_t flags);
 
 extern struct task task_table[MAX_TASKS];
 

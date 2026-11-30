@@ -21,7 +21,7 @@ void sched_sleep(uint32_t ms);       // block for (at least) ms milliseconds
 // already passed (an "overrun").
 bool sched_sleep_until(uint32_t *last_wake, uint32_t period);
 
-__attribute__((noreturn)) void sched_exit_current(void);   // end the calling task
+void sched_kill_current(void);       // end the running task (handler mode only)
 uint32_t sched_ticks(void);          // milliseconds since sched_start()
 uint32_t sched_idle_ticks(void);     // how many of those the idle task ran
 

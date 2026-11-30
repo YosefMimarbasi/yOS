@@ -1,0 +1,28 @@
+// syscall.c - user-side system call stubs.
+//
+// By the ARM calling convention (AAPCS), a function's first four arguments
+// arrive in r0-r3 and its return value goes back in r0 (r0:r1 for 64 bits).
+// The SVC instruction does not disturb r0-r3, and the hardware saves them in
+// the exception frame, where the kernel finds them. The kernel writes its
+// result into the frame's r0 slot, and the exception return reloads r0 with
+// it. So each stub is literally two instructions: "svc #n" and "bx lr".
+//
+// "naked" tells GCC not to generate any prologue/epilogue, so these really
+// are just those two instructions.
+#include "user/syscall.h"
+#include "kernel/syscall_numbers.h"
+
+#define STR_(x) #x
+#define STR(x)  STR_(x)
+#define SYSCALL_STUB(num) __asm volatile("svc " STR(num) "\n bx lr")
+
+__attribute__((naked)) void     sys_yield(void)                         { SYSCALL_STUB(SYS_YIELD); }
+__attribute__((naked)) void     sys_sleep(uint32_t ms)                  { (void)ms; SYSCALL_STUB(SYS_SLEEP); }
+__attribute__((naked)) bool     sys_sleep_until(uint32_t *l, uint32_t p) { (void)l; (void)p; SYSCALL_STUB(SYS_SLEEP_UNTIL); }
+__attribute__((naked)) void     sys_exit(void)                          { SYSCALL_STUB(SYS_EXIT); }
+__attribute__((naked)) uint32_t sys_ticks(void)                         { SYSCALL_STUB(SYS_TICKS); }
+__attribute__((naked)) int      sys_write(const char *b, uint32_t n)    { (void)b; (void)n; SYSCALL_STUB(SYS_WRITE); }
+__attribute__((naked)) int      sys_getc(void)                          { SYSCALL_STUB(SYS_GETC); }
+__attribute__((naked)) void     sys_led(enum led_op op)                 { (void)op; SYSCALL_STUB(SYS_LED); }
+__attribute__((naked)) int      sys_task_info(uint32_t i, struct task_info *o) { (void)i; (void)o; SYSCALL_STUB(SYS_TASK_INFO); }
+__attribute__((naked)) uint64_t sys_uptime_us(void)                     { SYSCALL_STUB(SYS_UPTIME_US); }
