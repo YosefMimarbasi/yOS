@@ -1,52 +1,88 @@
-# yOS
+# `yOS`
 
-a preemptive real-time os for the raspberry pi pico (rp2040, cortex-m0+), written from scratch in c and a little assembly. no vendor sdk, no rtos library: everything from the second-stage bootloader up lives here.
+A real-time operating system for the Raspberry Pi Pico, written from scratch (`y` + `OS` = `yOS`).
 
-![latest session](https://img.shields.io/github/v/tag/YosefMimarbasi/yOS?label=latest%20session&color=6b1e22) ![progress](https://img.shields.io/badge/progress-1%2F12-6b1e22)
+## Introduction
 
-## the line of reasoning
+yOS runs on the RP2040 (ARM Cortex-M0+) with no vendor SDK and no RTOS library. Everything from the second-stage bootloader up is my own code, in C and a little assembly.
 
-i'm building it one layer at a time. each session fixes the problem the last one left, and each push adds the next one.
+What it does:
 
-1. ✅ **boot chain**: nothing runs until flash is readable and the cpu knows where to start → own 256-byte boot2 with the crc the boot rom checks, linker script, vector table, reset handler, led blink.
-2. ⬜ **clocks and uart**: a blinking led says nothing about timing and you can't see inside → 12 mhz crystal → pll → 125 mhz, pl011 uart console, kprintf, microsecond timer.
-3. ⬜ **interrupts**: polling burns the cpu and a crash just hangs silently → systick, nvic, interrupt-driven uart rx, a hardfault handler that prints the faulting pc.
-4. ⬜ **tasks**: one loop can't do two things at once → task control blocks, context switch in pendsv on separate stacks, round-robin.
-5. ⬜ **real-time scheduling**: round-robin ignores urgency → 8 fixed priorities, o(1) pick via a ready bitmap, sorted sleep list, periodic tasks with jitter measurement.
-6. ⬜ **system calls and privilege**: any task can trash the kernel → tasks run unprivileged, the kernel is entered only through svc (30 calls, every pointer checked), a crashing task is killed and the rest keep running.
-7. ⬜ **synchronization**: shared resources plus priorities means priority inversion → semaphores with timeouts, mutexes with transitive priority inheritance (high-priority wait 140 ms → 40 ms), blocking console i/o.
-8. ⬜ **the shell**: you can't poke at a running kernel → line editor with history, ps/run/kill, 14 demo apps.
-9. ⬜ **virtual memory i**: the m0+ has no mmu, but tasks still need isolation and more memory than they own → per-task 64 kb address spaces, 1 kb pages, software page tables, demand paging, segfaults.
-10. ⬜ **virtual memory ii**: physical frames run out → swap with dirty write-back, fifo and clock replacement switchable live, a thrashing experiment.
-11. ⬜ **memory protection**: software checks can be bypassed by a stray pointer → mpu regions confining tasks to their code, stack and a shared data area, stack red zones.
-12. ⬜ **wrap-up**: an os nobody can debug or flash is a toy → docs, fault-to-source-line debugging, notes for a real pico.
+- **Boots itself:** its own 256-byte second-stage bootloader, linker script, vector table and reset handler, then brings the clocks up from the 12 MHz crystal to 125 MHz.
+- **Preemptive real-time scheduling:** 8 fixed priorities with O(1) task selection from a ready bitmap, context switching in PendSV, round-robin within a priority, sleeping and periodic tasks.
+- **A protected kernel:** tasks run unprivileged and enter the kernel only through 30 `svc` system calls that check every pointer. A task that crashes is killed and the rest of the system keeps running.
+- **Synchronization:** semaphores with timeouts and mutexes with priority inheritance, which cuts a high-priority task's wait in the inversion test from 140 ms to 40 ms.
+- **Virtual memory without an MMU:** each task gets a 64 KB address space with 1 KB pages and software page tables, plus demand paging, swap, and FIFO or clock page replacement.
+- **Memory protection:** MPU regions confine each task to its own code, stack and a shared data area, and red zones catch stack overflows.
+- **A UART shell:** a line editor with history, plus `ps`, `run`, `kill` and 14 demo programs.
 
-## what it does right now (session 1)
+## Getting started
 
-real output from the emulator at this commit:
+#### Project setup
 
-```
-[sim       0.0 ms] LED off (GPIO25)
-[sim       0.0 ms] LED ON (GPIO25)
-[sim      16.0 ms] LED off (GPIO25)
-[sim      32.0 ms] LED ON (GPIO25)
-[sim      48.0 ms] LED off (GPIO25)
-[sim      64.0 ms] LED ON (GPIO25)
-[sim      80.0 ms] LED off (GPIO25)
-[sim      96.0 ms] LED ON (GPIO25)
+You need `arm-none-eabi-gcc`, CMake 3.21+, Ninja and Node.js.
+
+```bash
+$ git clone https://github.com/YosefMimarbasi/yOS
+$ cd yOS
+$ cd scripts/sim && npm install && cd ../..
 ```
 
-## run it
+#### Build
 
-tools: `arm-none-eabi-gcc`, cmake 3.21+, ninja, node.js.
-
-```
-cmake --preset default
-cmake --build --preset default
-node scripts/sim/test.mjs                 # every test so far
-node scripts/sim/run.mjs build/yos.uf2    # live, ctrl-c quits
+```bash
+$ cmake --preset default
+$ cmake --build --preset default
 ```
 
-it runs unmodified in the [rp2040js](https://github.com/wokwi/rp2040js) emulator (no pico needed). `build/yos.uf2` also drags onto a real pico in bootsel mode.
+The build produces `build/yos.elf`, `build/yos.bin` and `build/yos.uf2`.
 
-mit license.
+#### Run on a Raspberry Pi Pico
+
+1. Hold BOOTSEL while plugging the Pico into USB. It shows up as a drive called `RPI-RP2`.
+2. Copy `build/yos.uf2` onto that drive. The Pico reboots into yOS.
+3. Connect a USB-to-serial adapter (or the Raspberry Pi Debug Probe) to GPIO0 (TX), GPIO1 (RX) and GND, and open it at 115200 8N1 to reach the shell.
+
+#### Run in the emulator
+
+No Pico needed: the same image runs unmodified in the [rp2040js](https://github.com/wokwi/rp2040js) emulator.
+
+```bash
+$ node scripts/sim/run.mjs build/yos.uf2    # interactive shell; Ctrl-C quits
+$ node scripts/sim/test.mjs                 # runs the end-to-end tests
+```
+
+## Example
+
+> The shell and its demo programs are in [`src/shell/`](./src/shell/) and [`src/apps/`](./src/apps/).
+
+```
+yOS booting
+  clk_sys: 125000000 Hz
+Starting the scheduler.
+
+yOS shell. Type 'help' for a list of commands.
+yOS> inversion
+[inversion] inheritance OFF: H waited 140 ms for the mutex
+[inversion] inheritance ON : H waited 40 ms for the mutex
+yOS> run thrash 24
+[thrash] working set 24 pages, 16 frames: 120 faults in 120 accesses (100%)
+yOS> run crash
+*** HARD FAULT *** in task 4 'crash'
+Task killed; the rest of the system keeps running.
+```
+
+## References
+
+- [**RP2040 Datasheet**](https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf)
+- [**Raspberry Pi Pico Datasheet**](https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf)
+- [**ARM® v6-M Architecture Reference Manual**](https://developer.arm.com/documentation/ddi0419/latest)
+- [**rp2040js emulator**](https://github.com/wokwi/rp2040js)
+
+## License
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
+
+yOS is released under the [MIT License](./LICENSE). You can use, copy, modify and share it, including in commercial projects, as long as you keep the copyright notice and license text. It comes with no warranty.
+
+Feel free to build your own version of yOS.
