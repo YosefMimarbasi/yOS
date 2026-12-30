@@ -52,6 +52,12 @@ $ node scripts/sim/run.mjs build/yos.uf2    # interactive shell; Ctrl-C quits
 $ node scripts/sim/test.mjs                 # runs the end-to-end tests
 ```
 
+Where the emulator code comes from (`scripts/sim/`):
+
+- The RP2040 emulator itself is [rp2040js](https://github.com/wokwi/rp2040js) by Wokwi (MIT License), installed from npm.
+- `bootrom.mjs` is Raspberry Pi's RP2040 boot ROM ([pico-bootrom](https://github.com/raspberrypi/pico-bootrom), BSD-3-Clause), as converted to a JavaScript module by the rp2040js project.
+- `run.mjs` and `test.mjs`, which load yOS into rp2040js, work around the places where the emulator differs from the real chip, and run the tests, were written with generative AI.
+
 ## Example
 
 > The shell and its demo programs are in [`src/shell/`](./src/shell/) and [`src/apps/`](./src/apps/).
